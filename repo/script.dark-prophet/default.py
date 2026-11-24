@@ -274,6 +274,11 @@ def installer_extension(addon_id):
     xbmc.executebuiltin('InstallAddon(%s)' % addon_id)
     if attendre('Window.IsVisible(yesnodialog)', 15):
         xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
+    elif not installe(addon_id):
+        # Kodi ne pose la question que s'il trouve l'extension dans le catalogue d'un dépôt :
+        # sans question, rien n'a été lancé, inutile d'attendre cinq minutes.
+        log('%s absent des catalogues des dépôts : installation non lancée' % addon_id)
+        return False
     moniteur = xbmc.Monitor()
     for _ in range(600):
         if installe(addon_id):
@@ -281,10 +286,12 @@ def installer_extension(addon_id):
         if xbmc.getCondVisibility('Window.IsVisible(okdialog)'):
             # Kodi annonce un échec (dépendance introuvable, téléchargement coupé…).
             xbmc.executebuiltin('Dialog.Close(okdialog)')
+            log('%s : échec annoncé par Kodi' % addon_id)
             return False
         if moniteur.waitForAbort(0.5):
             return False
     else:
+        log('%s : toujours pas installé après cinq minutes' % addon_id)
         return False
     # Les dépendances finissent de s'installer juste après.
     xbmc.sleep(5000)
@@ -323,8 +330,9 @@ def installer_tout(addon_ids):
             # après la première tentative : on réessaie une fois.
             if not installer_extension(addon_id) and not (rafraichir_depots() or installer_extension(addon_id)):
                 if addon_id in FACULTATIFS:
-                    log('%s non installé, on continue' % addon_id)
+                    log('%s (facultatif) non installé après deux essais, on continue sans' % addon_id)
                     continue
+                log('%s (obligatoire) non installé : formule arrêtée' % addon_id)
                 if addon_id == SKIN:
                     dialog.ok(TITRE, "Arctic Fuse 3 n'a pas pu être installé.[CR]Son dépôt ne propose peut-être pas de version "
                                      "pour ce Kodi (testé avec Kodi 21.3 Omega), ou la connexion a coupé. L'habillage actuel n'a pas changé.")
