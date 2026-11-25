@@ -109,10 +109,10 @@ class CatalogueIncomplet(unittest.TestCase):
         self.assertTrue(any('absent des catalogues' in l and ICONES in l for l in k.journal))
         self.assertTrue(any('facultatif' in l and ICONES in l for l in k.journal))
 
-    def test_obligatoire_absent_echoue_vite_et_le_dit(self):
+    def test_obligatoire_absent_echoue_et_le_dit(self):
         k = self.kodi(catalogue={ICONES}, installees={'repository.alkoflix'})
         self.assertFalse(d.installer_tout((ALKOFLIX, ICONES)))
-        self.assertLess(k.horloge, 120)
+        self.assertLess(k.horloge, 400)   # deux essais avec 2 min laissées au catalogue, au lieu de 10 min
         self.assertIn('alkoFlix', k.messages[-1])
         self.assertTrue(any('obligatoire' in l and ALKOFLIX in l for l in k.journal))
         self.assertNotIn(ICONES, k.installees)   # arrêt au premier échec obligatoire
@@ -150,6 +150,36 @@ class CatalogueIncomplet(unittest.TestCase):
         self.assertGreaterEqual(k.horloge, 300)
         self.assertFalse(any('absent des catalogues' in l for l in k.journal))
         self.assertTrue(any('cinq minutes' in l for l in k.journal))
+
+    def test_obligatoire_catalogue_en_retard_installe(self):
+        # Dépôt tout juste installé : son catalogue n'arrive qu'au bout de 60 s.
+        k = self.kodi(catalogue=set(), installees={'repository.jurialmunkey'})
+        k.evenements.append((60, lambda: k.catalogue.add(SKIN)))
+        self.assertTrue(d.installer_tout((SKIN,)))
+        self.assertIn(SKIN, k.installees)
+        self.assertEqual(k.messages, [])
+        self.assertTrue(any('en retard' in l for l in k.journal))
+
+    def test_obligatoire_absent_attend_deux_minutes_par_essai(self):
+        k = self.kodi(catalogue=set(), installees={'repository.alkoflix'})
+        self.assertFalse(d.installer_tout((ALKOFLIX,)))
+        self.assertGreaterEqual(k.horloge, 2 * d.ATTENTE_CATALOGUE_OBLIGATOIRE)
+        self.assertLess(k.horloge, 400)
+
+    def test_facultatif_absent_moins_de_90_s(self):
+        k = self.kodi(catalogue={UPNEXT})
+        self.assertTrue(d.installer_tout((ICONES,)))
+        self.assertLess(k.horloge, 90, 'attente de %d s' % k.horloge)
+
+    def test_question_etrangere_tardive_refusee(self):
+        # Installation silencieuse de 3 min ; à 90 s, une autre question (« basculer ? ») s'affiche.
+        k = self.kodi(catalogue={UPNEXT}, silencieuse_apres=180)
+        k.evenements.append((90, lambda: setattr(k, 'question', 'autre')))
+        clics = []
+        commande = k.commande
+        xbmc.executebuiltin = lambda c, *_: (clics.append(c) if c.startswith('SendClick') else None, commande(c))
+        self.assertTrue(d.installer_extension(UPNEXT))
+        self.assertEqual(clics, [])
 
     def test_catalogue_lu_seulement_sans_question(self):
         k = self.kodi(catalogue={ICONES})
@@ -217,6 +247,25 @@ class RepliIcones(unittest.TestCase):
         d.installe = lambda a: True
         d.replier_icones(self.racine)
         self.assertEqual(self.lire(), (REGLAGES, NOEUD))
+
+    def test_pourcent_isole_ne_bloque_pas(self):
+        d.installe = lambda a: a == ALKOFLIX
+        chemin = os.path.join(self.racine, SKIN, 'settings.xml')
+        with open(chemin, 'w', encoding='utf-8') as f:
+            f.write('<s>special://home/addons/resource.images.alkodicons.coal/media/100%zz.png</s>')
+        d.replier_icones(self.racine)   # doit se terminer
+        with open(chemin, encoding='utf-8') as f:
+            self.assertIn('alkodicons.coal', f.read())
+
+    def test_fichier_illisible_sans_exception(self):
+        d.installe = lambda a: a == ALKOFLIX
+        with open(os.path.join(self.racine, SKIN, 'settings.xml'), 'wb') as f:
+            f.write(b'\xff\xfe pas de l UTF-8 alkodicons.coal')
+        d.replier_icones(self.racine)
+        with open(os.path.join(self.racine, 'script.skinvariables', 'nodes', SKIN, 'x.json'), encoding='utf-8') as f:
+            noeud = json.load(f)
+        self.assertIn('plugin.video.alkoflix', noeud[0]['icon'])   # les autres fichiers sont traités
+        self.assertFalse([n for n in os.listdir(os.path.join(self.racine, SKIN)) if n.endswith('.tmp')])
 
     def test_sans_alkoflix_rien_ne_change(self):
         d.installe = lambda a: False

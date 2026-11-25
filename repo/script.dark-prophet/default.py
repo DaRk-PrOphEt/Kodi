@@ -275,6 +275,24 @@ def au_catalogue(addon_id):
     return any(a.get('addonid') == addon_id for a in proposees)
 
 
+# Temps laissé au catalogue d'un dépôt pour arriver (dépôt tout juste installé, connexion lente)
+# avant de conclure qu'une extension n'y est pas : court pour le confort, long pour l'indispensable.
+ATTENTE_CATALOGUE_FACULTATIF = 10
+ATTENTE_CATALOGUE_OBLIGATOIRE = 120
+
+
+def attendre_catalogue(addon_id, secondes):
+    """Relit la liste des extensions proposées toutes les 5 s tant que l'extension en est
+    absente. Renvoie True (proposée), False (toujours absente) ou None (liste illisible)."""
+    moniteur = xbmc.Monitor()
+    etat = au_catalogue(addon_id)
+    for _ in range(secondes // 5):
+        if etat is not False or moniteur.waitForAbort(5):
+            return etat
+        etat = au_catalogue(addon_id)
+    return etat
+
+
 def installer_extension(addon_id):
     """Lance l'installation, confirme à la place de l'utilisateur et attend qu'elle aboutisse."""
     if installe(addon_id):
@@ -283,24 +301,34 @@ def installer_extension(addon_id):
     rpc('Addons.SetAddonEnabled', {'addonid': addon_id, 'enabled': True})
     if attendre('System.HasAddon(%s)' % addon_id, 2):
         return True
+    # Une question déjà à l'écran vient d'ailleurs (installation précédente) : jamais de « Oui » tardif alors.
+    tardive_possible = addon_id not in (SKIN, LANGUE) and not xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
     xbmc.executebuiltin('InstallAddon(%s)' % addon_id)
     question = attendre('Window.IsVisible(yesnodialog)', 15)
     if question:
         xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
     elif not installe(addon_id):
+        # Kodi ne pose la question que s'il trouve l'extension parmi celles que ses dépôts proposent.
         if au_catalogue(addon_id) is False:
-            # Kodi ne pose la question que s'il trouve l'extension parmi celles que ses dépôts
-            # proposent : elle n'y est pas, rien n'a été lancé, inutile d'attendre cinq minutes.
-            log('%s absent des catalogues des dépôts : installation non lancée' % addon_id)
-            return False
-        log('%s : pas encore de question de Kodi, on attend (installation lente ou silencieuse)' % addon_id)
+            delai = ATTENTE_CATALOGUE_FACULTATIF if addon_id in FACULTATIFS else ATTENTE_CATALOGUE_OBLIGATOIRE
+            if attendre_catalogue(addon_id, delai) is False:
+                log('%s absent des catalogues des dépôts (attendu %d s) : installation non lancée' % (addon_id, delai))
+                return False
+            # Arrivée entre-temps (ou liste devenue illisible) : la première demande n'a rien lancé.
+            log('%s : catalogue arrivé en retard, nouvelle demande' % addon_id)
+            xbmc.executebuiltin('InstallAddon(%s)' % addon_id)
+            question = attendre('Window.IsVisible(yesnodialog)', 15)
+            if question:
+                xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
+        if not question:
+            log('%s : pas encore de question de Kodi, on attend (installation lente ou silencieuse)' % addon_id)
     moniteur = xbmc.Monitor()
-    for _ in range(600):
+    for tour in range(600):
         if installe(addon_id):
             break
-        if not question and addon_id not in (SKIN, LANGUE) and xbmc.getCondVisibility('Window.IsVisible(yesnodialog)'):
-            # Question arrivée en retard (appareil lent). Pas pour l'habillage et la langue :
-            # leur question d'après installation (« basculer tout de suite ? ») attend un Non.
+        if not question and tardive_possible and tour < 120 and xbmc.getCondVisibility('Window.IsVisible(yesnodialog)'):
+            # Question arrivée en retard (appareil lent), dans la minute. Pas pour l'habillage et la
+            # langue : leur question d'après installation (« basculer tout de suite ? ») attend un Non.
             question = True
             xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
         if xbmc.getCondVisibility('Window.IsVisible(okdialog)'):
@@ -879,6 +907,8 @@ def reprendre(racine):
             resultat = 'abandonnee'
         log('application interrompue dans %s : %s' % (racine, resultat))
     jeter(transaction)
+    if resultat == 'terminee':
+        replier_icones(racine)   # l'application coupée n'avait peut-être pas fini par là
     return resultat
 
 
@@ -1255,8 +1285,11 @@ def replier_icones(racine):
 
     def remplacer(m):
         relatif = m.group(2)
-        while '%' in relatif:
-            relatif = unquote(relatif)
+        for _ in range(3):   # encodé une ou deux fois selon le réglage ; un « % » isolé reste tel quel
+            decode = unquote(relatif)
+            if decode == relatif:
+                break
+            relatif = decode
         relatif = relatif.replace('+', ' ').strip('/')
         if not os.path.isfile(os.path.join(dossier, *relatif.split('/'))):
             return m.group(0)
@@ -1271,10 +1304,15 @@ def replier_icones(racine):
             nouveau, nombre = ICONE_COAL.subn(remplacer, texte)
             nombre -= len(ICONE_COAL.findall(nouveau))
             if nombre:
-                with open(chemin, 'w', encoding='utf-8') as sortie:
+                # À côté puis renommé : une coupure ne laisse jamais un réglage à moitié écrit.
+                provisoire = chemin + '.tmp'
+                with open(provisoire, 'w', encoding='utf-8') as sortie:
                     sortie.write(nouveau)
+                    sortie.flush()
+                    os.fsync(sortie.fileno())
+                os.replace(provisoire, chemin)
                 total += nombre
-        except OSError as erreur:
+        except (OSError, ValueError) as erreur:
             log('icônes de remplacement : %r' % erreur)
     if total:
         log('%s absent : %d icônes des menus prises dans alkoFlix' % (ICONES, total))
