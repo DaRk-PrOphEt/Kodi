@@ -20,7 +20,7 @@ from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote
+from urllib.parse import parse_qs, quote, unquote
 from urllib.request import urlopen
 from xml.etree import ElementTree
 
@@ -263,6 +263,18 @@ def rafraichir_depots():
     xbmc.sleep(8000)
 
 
+def au_catalogue(addon_id):
+    """True ou False selon que les dépôts de Kodi proposent l'extension (non installée) ;
+    None si Kodi ne donne pas de liste exploitable : l'absence n'est alors pas établie."""
+    try:
+        proposees = (rpc('Addons.GetAddons', {'installed': False}) or {}).get('addons') or []
+    except (TypeError, ValueError):
+        return None
+    if not proposees:
+        return None
+    return any(a.get('addonid') == addon_id for a in proposees)
+
+
 def installer_extension(addon_id):
     """Lance l'installation, confirme à la place de l'utilisateur et attend qu'elle aboutisse."""
     if installe(addon_id):
@@ -272,17 +284,25 @@ def installer_extension(addon_id):
     if attendre('System.HasAddon(%s)' % addon_id, 2):
         return True
     xbmc.executebuiltin('InstallAddon(%s)' % addon_id)
-    if attendre('Window.IsVisible(yesnodialog)', 15):
+    question = attendre('Window.IsVisible(yesnodialog)', 15)
+    if question:
         xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
     elif not installe(addon_id):
-        # Kodi ne pose la question que s'il trouve l'extension dans le catalogue d'un dépôt :
-        # sans question, rien n'a été lancé, inutile d'attendre cinq minutes.
-        log('%s absent des catalogues des dépôts : installation non lancée' % addon_id)
-        return False
+        if au_catalogue(addon_id) is False:
+            # Kodi ne pose la question que s'il trouve l'extension parmi celles que ses dépôts
+            # proposent : elle n'y est pas, rien n'a été lancé, inutile d'attendre cinq minutes.
+            log('%s absent des catalogues des dépôts : installation non lancée' % addon_id)
+            return False
+        log('%s : pas encore de question de Kodi, on attend (installation lente ou silencieuse)' % addon_id)
     moniteur = xbmc.Monitor()
     for _ in range(600):
         if installe(addon_id):
             break
+        if not question and addon_id not in (SKIN, LANGUE) and xbmc.getCondVisibility('Window.IsVisible(yesnodialog)'):
+            # Question arrivée en retard (appareil lent). Pas pour l'habillage et la langue :
+            # leur question d'après installation (« basculer tout de suite ? ») attend un Non.
+            question = True
+            xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
         if xbmc.getCondVisibility('Window.IsVisible(okdialog)'):
             # Kodi annonce un échec (dépendance introuvable, téléchargement coupé…).
             xbmc.executebuiltin('Dialog.Close(okdialog)')
@@ -1217,7 +1237,47 @@ def ecrire_pack(archive, racine):
                 os.fsync(sortie.fileno())
 
     remplacer_dossiers(racine, preparer, {relatif: info.file_size for info, relatif in membres})
+    replier_icones(racine)
     return len(membres)
+
+
+# Une icône Coal dans les réglages : « home/addons/<ICONES>/<chemin>.png », slashs en clair ou encodés.
+ICONE_COAL = re.compile(r'(home(?:/|%2f|%2F)addons(?:/|%2f|%2F))' + re.escape(ICONES) + r'((?:/|%2f|%2F)[^"<>&]*?\.png)')
+
+
+def replier_icones(racine):
+    """Sans les icônes Coal (absentes du catalogue d'alkoFlix depuis le 22/11/2026), les menus
+    des packs pointent vers des fichiers absents : chaque icône passe à celle du même nom
+    qu'alkoFlix embarque, seulement si ce fichier existe. Rien ne change si Coal est installé."""
+    if installe(ICONES) or not installe(ALKOFLIX):
+        return
+    dossier = xbmcvfs.translatePath('special://home/addons/%s' % ALKOFLIX)
+
+    def remplacer(m):
+        relatif = m.group(2)
+        while '%' in relatif:
+            relatif = unquote(relatif)
+        relatif = relatif.replace('+', ' ').strip('/')
+        if not os.path.isfile(os.path.join(dossier, *relatif.split('/'))):
+            return m.group(0)
+        return m.group(1) + ALKOFLIX + m.group(2)
+
+    total = 0
+    for chemin in [os.path.join(racine, SKIN, 'settings.xml')] + glob.glob(
+            os.path.join(racine, 'script.skinvariables', 'nodes', SKIN, '*.json')):
+        try:
+            with open(chemin, encoding='utf-8') as source:
+                texte = source.read()
+            nouveau, nombre = ICONE_COAL.subn(remplacer, texte)
+            nombre -= len(ICONE_COAL.findall(nouveau))
+            if nombre:
+                with open(chemin, 'w', encoding='utf-8') as sortie:
+                    sortie.write(nouveau)
+                total += nombre
+        except OSError as erreur:
+            log('icônes de remplacement : %r' % erreur)
+    if total:
+        log('%s absent : %d icônes des menus prises dans alkoFlix' % (ICONES, total))
 
 
 def taille_dossiers(racine):

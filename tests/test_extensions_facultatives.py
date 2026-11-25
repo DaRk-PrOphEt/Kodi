@@ -4,6 +4,7 @@ Coal retirées du catalogue alkoFlix le 22/11/2026). Sans Kodi, horloge simulée
 
     python3 -I tests/test_extensions_facultatives.py
 """
+import json
 import os
 import shutil
 import sys
@@ -20,9 +21,23 @@ ICONES, ALKOFLIX, UPNEXT = d.ICONES, d.ALKOFLIX, d.UPNEXT
 class FauxKodi:
     """Kodi simulé : InstallAddon ne pose la question que si l'extension est au catalogue."""
 
-    def __init__(self, catalogue, installees=(), echecs=()):
-        self.catalogue, self.installees, self.echecs = set(catalogue), set(installees), set(echecs)
+    def __init__(self, catalogue, installees=(), echecs=(), lisible=True, question_apres=0, silencieuse_apres=None):
+        # catalogue : ce que les dépôts proposent (Kodi en propose toujours d'autres : « autre.extension »).
+        # lisible=False : Addons.GetAddons ne rend rien d'exploitable.
+        # question_apres : secondes avant que Kodi pose sa question (appareil lent).
+        # silencieuse_apres : l'extension arrive au bout de ces secondes SANS question.
+        self.catalogue, self.installees, self.echecs = set(catalogue) | {'autre.extension'}, set(installees), set(echecs)
+        self.lisible, self.question_apres, self.silencieuse_apres = lisible, question_apres, silencieuse_apres
         self.horloge, self.question, self.erreur, self.journal, self.messages = 0.0, None, False, [], []
+        self.evenements, self.lectures_catalogue = [], 0
+
+    def rpc(self, methode, params=None):
+        if methode == 'Addons.GetAddons':
+            self.lectures_catalogue += 1
+            if not self.lisible:
+                return None
+            return {'addons': [{'addonid': a} for a in sorted(self.catalogue - self.installees)]}
+        return {}
 
     def condition(self, texte):
         if texte.startswith('System.HasAddon('):
@@ -36,8 +51,11 @@ class FauxKodi:
     def commande(self, texte):
         if texte.startswith('InstallAddon('):
             addon_id = texte[13:-1]
-            if addon_id in self.catalogue:   # sinon Kodi ne dit rien (CAddonInstaller::InstallModal)
-                self.question = addon_id
+            if self.silencieuse_apres is not None:
+                self.evenements.append((self.horloge + self.silencieuse_apres, lambda: self.installees.add(addon_id)))
+            elif addon_id in self.catalogue:   # sinon Kodi ne dit rien (CAddonInstaller::InstallModal)
+                self.evenements.append((self.horloge + self.question_apres, lambda: setattr(self, 'question', addon_id)))
+                self.attente(0)
         elif texte == 'SendClick(%d)' % d.BOUTON_OUI and self.question:
             if self.question in self.echecs:
                 self.erreur = True
@@ -49,13 +67,16 @@ class FauxKodi:
 
     def attente(self, secondes):
         self.horloge += secondes
+        for evenement in [e for e in self.evenements if e[0] <= self.horloge]:
+            self.evenements.remove(evenement)
+            evenement[1]()
         return False
 
 
 class CatalogueIncomplet(unittest.TestCase):
 
     def setUp(self):
-        self.vrais = {n: getattr(d, n) for n in ('dialog', 'rpc', 'log')}
+        self.vrais = {n: getattr(d, n) for n in ('dialog', 'rpc', 'log', 'installe')}
         self.vrais_xbmc = {n: getattr(xbmc, n, None) for n in ('getCondVisibility', 'executebuiltin', 'sleep', 'Monitor')}
         self.vrai_progres = getattr(xbmcgui, 'DialogProgressBG', None)
 
@@ -74,7 +95,7 @@ class CatalogueIncomplet(unittest.TestCase):
         xbmc.Monitor = lambda: types.SimpleNamespace(waitForAbort=k_.attente)
         xbmcgui.DialogProgressBG = type('P', (), {'create': lambda *a: None, 'update': lambda *a: None,
                                                   'close': lambda *a: None})
-        d.rpc = lambda *a, **k: {}
+        d.rpc = k_.rpc
         d.log = k_.journal.append
         d.dialog = types.SimpleNamespace(ok=lambda *a: k_.messages.append(a[-1]))
         return k_
@@ -107,18 +128,100 @@ class CatalogueIncomplet(unittest.TestCase):
         self.assertTrue(d.installer_extension(ICONES))
         self.assertIn(ICONES, k.installees)
 
-    def test_question_tardive_toujours_acceptee(self):
-        k = self.kodi(catalogue=set())
-        commande = k.commande
-
-        def lent(texte):   # Kodi met 10 s à trouver l'extension
-            if texte.startswith('InstallAddon('):
-                k.attente(10)
-                k.catalogue.add(ICONES)
-            commande(texte)
-        xbmc.executebuiltin = lambda c, *_: lent(c)
+    def test_question_tardive_acceptee(self):
+        # Kodi met 40 s à poser sa question : l'extension est au catalogue, on attend et on accepte.
+        k = self.kodi(catalogue={ICONES}, question_apres=40)
         self.assertTrue(d.installer_extension(ICONES))
+        self.assertIn(ICONES, k.installees)
+        self.assertTrue(any('lente ou silencieuse' in l for l in k.journal))
 
+    def test_installation_silencieuse_obligatoire_pas_abandonnee(self):
+        # Aucune question, l'extension (au catalogue) arrive au bout de 3 minutes.
+        k = self.kodi(catalogue={ALKOFLIX}, installees={'repository.alkoflix'}, silencieuse_apres=180)
+        self.assertTrue(d.installer_tout((ALKOFLIX,)))
+        self.assertIn(ALKOFLIX, k.installees)
+        self.assertGreaterEqual(k.horloge, 180)
+        self.assertEqual(k.messages, [])
+
+    def test_catalogue_illisible_on_attend_comme_avant(self):
+        # Kodi ne rend pas sa liste : l'absence n'est pas établie, pas d'abandon rapide.
+        k = self.kodi(catalogue=set(), lisible=False)
+        self.assertFalse(d.installer_extension(ALKOFLIX))
+        self.assertGreaterEqual(k.horloge, 300)
+        self.assertFalse(any('absent des catalogues' in l for l in k.journal))
+        self.assertTrue(any('cinq minutes' in l for l in k.journal))
+
+    def test_catalogue_lu_seulement_sans_question(self):
+        k = self.kodi(catalogue={ICONES})
+        d.installer_extension(ICONES)
+        self.assertEqual(k.lectures_catalogue, 0)
+
+    def test_au_catalogue(self):
+        k = self.kodi(catalogue={UPNEXT})
+        self.assertIs(d.au_catalogue(UPNEXT), True)
+        self.assertIs(d.au_catalogue(ICONES), False)
+        k.lisible = False
+        self.assertIsNone(d.au_catalogue(ICONES))
+        d.rpc = lambda *a, **k: {'addons': []}
+        self.assertIsNone(d.au_catalogue(ICONES))
+
+
+ALKO = os.path.join(SANDBOX, 'home', 'addons', ALKOFLIX, 'resources', 'skins', 'Default')
+REGLAGES = ('<settings version="2">'
+            '<setting id="a.icon">image://special%3a%2f%2fhome%2faddons%2fresource.images.alkodicons.coal'
+            '%2fresources%2fskins%2fDefault%2fmedia%2fmovies.png/</setting>'
+            '<setting id="b.icon">image://special%3a%2f%2fhome%2faddons%2fresource.images.alkodicons.coal'
+            '%2fresources%2fskins%2fDefault%2fmedia%2finconnue.png/</setting></settings>')
+NOEUD = [{'icon': 'special://home/addons/resource.images.alkodicons.coal/resources/skins/Default/media/tv.png'},
+         {'path': 'plugin://plugin.video.alkoflix/?iconImage=special%3A%2F%2Fhome%2Faddons%2Fresource.images.alkodicons.coal'
+                  '%2Fresources%2Fskins%2FDefault%2FIcones+de+menu%2Frecherche.png&x=1'}]
+
+
+class RepliIcones(unittest.TestCase):
+
+    def setUp(self):
+        self.vrai_installe = d.installe
+        self.racine = os.path.join(SANDBOX, 'repli')
+        shutil.rmtree(self.racine, ignore_errors=True)
+        os.makedirs(os.path.join(self.racine, SKIN))
+        os.makedirs(os.path.join(self.racine, 'script.skinvariables', 'nodes', SKIN))
+        with open(os.path.join(self.racine, SKIN, 'settings.xml'), 'w', encoding='utf-8') as f:
+            f.write(REGLAGES)
+        with open(os.path.join(self.racine, 'script.skinvariables', 'nodes', SKIN, 'x.json'), 'w', encoding='utf-8') as f:
+            json.dump(NOEUD, f)
+        for relatif in ('media/movies.png', 'media/tv.png', 'Icones de menu/recherche.png'):
+            os.makedirs(os.path.dirname(os.path.join(ALKO, relatif)), exist_ok=True)
+            open(os.path.join(ALKO, relatif), 'wb').close()
+
+    def tearDown(self):
+        d.installe = self.vrai_installe
+
+    def lire(self):
+        with open(os.path.join(self.racine, SKIN, 'settings.xml'), encoding='utf-8') as f:
+            reglages = f.read()
+        with open(os.path.join(self.racine, 'script.skinvariables', 'nodes', SKIN, 'x.json'), encoding='utf-8') as f:
+            return reglages, json.load(f)
+
+    def test_coal_absent_icones_d_alkoflix(self):
+        d.installe = lambda a: a == ALKOFLIX
+        d.replier_icones(self.racine)
+        reglages, noeud = self.lire()
+        self.assertIn('addons%2fplugin.video.alkoflix%2fresources%2fskins%2fDefault%2fmedia%2fmovies.png', reglages)
+        # Pas d'équivalent chez alkoFlix : laissée telle quelle.
+        self.assertIn('alkodicons.coal%2fresources%2fskins%2fDefault%2fmedia%2finconnue.png', reglages)
+        self.assertEqual(noeud[0]['icon'], 'special://home/addons/plugin.video.alkoflix/resources/skins/Default/media/tv.png')
+        self.assertIn('Faddons%2Fplugin.video.alkoflix%2Fresources', noeud[1]['path'])
+        self.assertTrue(noeud[1]['path'].endswith('&x=1'))
+
+    def test_coal_installe_rien_ne_change(self):
+        d.installe = lambda a: True
+        d.replier_icones(self.racine)
+        self.assertEqual(self.lire(), (REGLAGES, NOEUD))
+
+    def test_sans_alkoflix_rien_ne_change(self):
+        d.installe = lambda a: False
+        d.replier_icones(self.racine)
+        self.assertEqual(self.lire(), (REGLAGES, NOEUD))
 
 if __name__ == '__main__':
     try:

@@ -21,6 +21,7 @@ xbmc.getSkinDir = lambda: xbmc.habillage
 xbmc.commandes = []
 xbmc.executebuiltin = lambda commande, *a: xbmc.commandes.append(commande)
 xbmc.sleep = lambda ms: None
+xbmc.getCondVisibility = lambda condition: False   # aucune extension installée
 xbmcvfs = types.ModuleType('xbmcvfs')
 xbmcvfs.translatePath = lambda chemin: os.path.join(SANDBOX, chemin.split('://', 1)[-1])
 xbmcgui = types.ModuleType('xbmcgui')
