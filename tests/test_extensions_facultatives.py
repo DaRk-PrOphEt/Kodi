@@ -158,7 +158,6 @@ class CatalogueIncomplet(unittest.TestCase):
         self.assertTrue(d.installer_tout((SKIN,)))
         self.assertIn(SKIN, k.installees)
         self.assertEqual(k.messages, [])
-        self.assertTrue(any('en retard' in l for l in k.journal))
 
     def test_obligatoire_absent_attend_deux_minutes_par_essai(self):
         k = self.kodi(catalogue=set(), installees={'repository.alkoflix'})
@@ -181,10 +180,18 @@ class CatalogueIncomplet(unittest.TestCase):
         self.assertTrue(d.installer_extension(UPNEXT))
         self.assertEqual(clics, [])
 
-    def test_catalogue_lu_seulement_sans_question(self):
-        k = self.kodi(catalogue={ICONES})
-        d.installer_extension(ICONES)
-        self.assertEqual(k.lectures_catalogue, 0)
+    def test_demande_seulement_quand_le_catalogue_la_propose(self):
+        # Reproduit au banc le 30/11 : catalogue arrivé 20 s après la relecture des dépôts. Une demande faite
+        # avant ne lance rien ; elle doit partir une seule fois, quand l'extension est proposée.
+        k = self.kodi(catalogue=set())
+        k.evenements.append((10, lambda: k.catalogue.add(ALKOFLIX)))
+        demandes = []
+        commande = k.commande
+        xbmc.executebuiltin = lambda c, *_: (demandes.append(k.horloge) if c.startswith('InstallAddon') else None, commande(c))
+        self.assertTrue(d.installer_extension(ALKOFLIX))
+        self.assertEqual(len(demandes), 1)
+        self.assertGreaterEqual(demandes[0], 10)
+        self.assertLess(k.horloge, 60)
 
     def test_au_catalogue(self):
         k = self.kodi(catalogue={UPNEXT})

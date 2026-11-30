@@ -301,6 +301,12 @@ def installer_extension(addon_id):
     rpc('Addons.SetAddonEnabled', {'addonid': addon_id, 'enabled': True})
     if attendre('System.HasAddon(%s)' % addon_id, 2):
         return True
+    # Kodi ne fait rien (ni question ni message) pour une extension que ses dépôts ne proposent pas
+    # encore : on attend qu'elle y figure avant de la demander (catalogue d'un dépôt tout juste installé).
+    delai = ATTENTE_CATALOGUE_FACULTATIF if addon_id in FACULTATIFS else ATTENTE_CATALOGUE_OBLIGATOIRE
+    if attendre_catalogue(addon_id, delai) is False:
+        log('%s absent des catalogues des dépôts (attendu %d s) : installation non lancée' % (addon_id, delai))
+        return False
     # Une question déjà à l'écran vient d'ailleurs (installation précédente) : jamais de « Oui » tardif alors.
     tardive_possible = addon_id not in (SKIN, LANGUE) and not xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
     xbmc.executebuiltin('InstallAddon(%s)' % addon_id)
@@ -308,20 +314,7 @@ def installer_extension(addon_id):
     if question:
         xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
     elif not installe(addon_id):
-        # Kodi ne pose la question que s'il trouve l'extension parmi celles que ses dépôts proposent.
-        if au_catalogue(addon_id) is False:
-            delai = ATTENTE_CATALOGUE_FACULTATIF if addon_id in FACULTATIFS else ATTENTE_CATALOGUE_OBLIGATOIRE
-            if attendre_catalogue(addon_id, delai) is False:
-                log('%s absent des catalogues des dépôts (attendu %d s) : installation non lancée' % (addon_id, delai))
-                return False
-            # Arrivée entre-temps (ou liste devenue illisible) : la première demande n'a rien lancé.
-            log('%s : catalogue arrivé en retard, nouvelle demande' % addon_id)
-            xbmc.executebuiltin('InstallAddon(%s)' % addon_id)
-            question = attendre('Window.IsVisible(yesnodialog)', 15)
-            if question:
-                xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
-        if not question:
-            log('%s : pas encore de question de Kodi, on attend (installation lente ou silencieuse)' % addon_id)
+        log('%s : pas encore de question de Kodi, on attend (installation lente ou silencieuse)' % addon_id)
     moniteur = xbmc.Monitor()
     for tour in range(600):
         if installe(addon_id):
