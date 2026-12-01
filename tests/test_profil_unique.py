@@ -159,6 +159,14 @@ class Regroupement(Base):
         self.assertEqual(json.loads(lire(os.path.join(cible, 'cache', 'jeton.json'))), {'x': 1})
         self.assertFalse(os.path.exists(os.path.join(cible, 'settings.xml')))   # les réglages passent par Kodi
 
+    def test_dossier_de_l_ancien_profil_introuvable(self):
+        vrai = d.dossier_du_profil
+        d.dossier_du_profil = lambda nom: None
+        try:
+            self.assertEqual(d.copier_reglages_catchup(), 0)
+        finally:
+            d.dossier_du_profil = vrai
+
     def test_sauvegarde_faite_une_seule_fois(self):
         d.preparer_profil_unique()
         premiere = empreinte(d.SAUVEGARDE_DEUX_PROFILS)

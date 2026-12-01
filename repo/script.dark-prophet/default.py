@@ -1951,7 +1951,11 @@ def copier_reglages_catchup():
     """Identifiants et réglages de Catch-up TV de l'ancien profil vers le profil principal, seulement
     là où le principal n'a rien (jamais d'écrasement) ; ses autres fichiers (favoris…) seulement s'ils
     manquent. Renvoie le nombre de réglages et de fichiers repris."""
-    source = os.path.join(dossier_du_profil(PROFIL_CATCHUP), 'addon_data', CATCHUP)
+    dossier = dossier_du_profil(PROFIL_CATCHUP)
+    if not dossier:
+        log('Catch-up TV : dossier de l\'ancien profil introuvable, rien à reprendre')
+        return 0
+    source = os.path.join(dossier, 'addon_data', CATCHUP)
     cible = os.path.join(MAITRE, 'addon_data', CATCHUP)
     if not os.path.isdir(source):
         return 0
