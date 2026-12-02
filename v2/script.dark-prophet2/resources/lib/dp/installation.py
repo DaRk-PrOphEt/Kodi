@@ -56,9 +56,10 @@ def installer():
                                   "téléchargée ou vérifiée : rien d'autre n'a été modifié. Relance plus tard.")
         return
     fond = interface.choisir_fond(redemander=actuelle is None)
-    extensions.activer(formules.a_desactiver(formule), False)
+    eteintes = formules.a_desactiver(formule)
+    extensions.activer(eteintes, False)
     reglages.franciser()
-    reglages.regler_confort()
+    reglages.regler_confort(eteintes)
     reglages.relier_alkoflix()
     reglages.relier_vstream(C.VSTREAM in formule.propres)
     formules.viser(formule)   # confirmée par la reprise si la mise en place est interrompue

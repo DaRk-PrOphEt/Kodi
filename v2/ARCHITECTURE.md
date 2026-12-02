@@ -59,8 +59,11 @@ composants propres à la Full, présence de rangées dynamiques. Aucune branche 
 | vStream, menu contextuel, DNS Python, TheIntroDB | non | non | oui |
 | surveillance des listes | non | oui (ciblée) | oui (ciblée) |
 
-Passer d'une formule à l'autre = « Mettre l'interface à jour » : pack de la formule choisie appliqué en transaction ;
-les composants propres à la Full sont désactivés hors Full (Kodi n'a pas de désinstallation par JSON-RPC).
+Passer d'une formule à l'autre = « Mettre l'interface à jour ou changer de formule ». Ordre : extensions
+obligatoires installées, puis pack de la formule téléchargé ET vérifié ; seulement ensuite réglages, extensions
+propres à la Full allumées ou éteintes (Kodi n'a pas de désinstallation par JSON-RPC), formule « visée » notée,
+pack appliqué en transaction. Si la bascule est interrompue, la reprise (assistant ou service) la termine puis
+note la formule visée ; sinon la visée est oubliée. Pas de pack = rien d'autre ne change.
 
 ## Packs et manifeste
 
@@ -91,14 +94,19 @@ premier démarrage : 3-4 appels alkoFlix inutiles mesurés au lot 1).
 - Rafraîchissement ciblé : propriété `DarkProphet.Listes` de la fenêtre d'accueil, présente dans l'adresse des
   seules rangées concernées (`&reload=$INFO[Window(Home).Property(DarkProphet.Listes)]`) ; les autres rangées
   ne sont pas rechargées.
-- Coût au repos : un `stat` de 4 fichiers toutes les 5 s, aucune requête à l'interface.
+- Relecture illisible (base en cours d'écriture) : le signal est gardé, on réessaie au tour suivant ; table
+  absente = contenu vide.
+- La formule est relue toutes les 30 s : Kodi neuf (installation après le démarrage du service) ou passage
+  Allégée ↔ Standard sans redémarrer. En Allégée, le service ne fait que relire la formule.
+- Coût au repos : un `stat` de 5 fichiers toutes les 5 s, aucune requête à l'interface.
 
 ## Saisie par téléphone (`telephone`)
 
 Serveur lancé seulement pendant la fenêtre de saisie, arrêté à sa fermeture et au plus tard après 10 min.
 Adresse = jeton aléatoire de 128 bits (module `secrets`) ; une seule session ; 5 essais erronés → arrêt ;
-requêtes bornées (16 Ko), délai de lecture 10 s par connexion, serveur à fils (une connexion lente ne bloque rien),
-écoute sur l'adresse du réseau local seulement. Les identifiants déjà enregistrés ne sont jamais renvoyés dans la page.
+requêtes bornées (16 Ko), délai de lecture 10 s, durée totale d'une connexion 30 s, 4 connexions simultanées au
+plus, serveur à fils (une connexion lente ne bloque rien), écoute sur l'adresse du réseau local seulement ; les
+icônes demandées d'office par le navigateur ne comptent pas comme essais ; la fenêtre ne se ferme que sur Retour. Les identifiants déjà enregistrés ne sont jamais renvoyés dans la page.
 Chiffrement de bout en bout : la clé (256 bits) est dans le fragment `#` de l'adresse du QR code, que le navigateur
 n'envoie jamais ; la page chiffre la saisie (SHA-256 en mode compteur + HMAC-SHA256, implémentés en JavaScript
 car WebCrypto est indisponible en HTTP) ; le script vérifie le HMAC puis déchiffre. Protège contre l'écoute du
@@ -111,3 +119,15 @@ Wi-Fi ; ne protège PAS contre un attaquant actif sur le réseau local capable d
   supprimés (Kodi les retélécharge si besoin) ; au démarrage, ceux de plus d'un jour comme avant. Jamais de
   nettoyage global des caches.
 - Mesures : `kodi.chrono()` journalise en niveau débogage la durée des étapes et des imports du service.
+
+## Tests (`v2/tests/tout.sh`, sans Kodi)
+
+| Fichier | Contenu |
+| --- | --- |
+| `test_v2_installation.py` | manifeste, formules, parcours d'installation (ordre, visée, reprise), archives de Kodi, modules chargés seuls, service léger, aucun reste de la 1.x |
+| `test_v2_listes.py` | surveillance : démarrage, absence de changement, changements regroupés, lecture, anti-boucle, illisible, formules, vraies bases SQLite |
+| `test_v2_telephone.py` | concordance JavaScript/Python (Node), falsifications, rejeu, bornes, arrêt, journal sans secret, vrai serveur HTTP |
+| `test_lot0_telechargements.py` | 1.x porté : téléchargements bornés, validation des archives |
+| `test_lot1_transactions.py` | 1.x porté : sauvegardes, transactions, coupures à chaque étape, reprise, verrou |
+| `test_lot2.py`, `test_lot3.py` | 1.x porté : verrou multiprocessus, place avant installation |
+| `test_extensions_facultatives.py` | 1.x porté : catalogue incomplet, attentes bornées |

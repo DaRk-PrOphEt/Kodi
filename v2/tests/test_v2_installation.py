@@ -124,7 +124,8 @@ class Parcours(unittest.TestCase):
         d.installe = lambda a: True
         d.place_libre = lambda c: 10 ** 12
         d.version_script = lambda: '2.0.0'
-        for nom in ('noter_etat_avant', 'franciser', 'regler_confort', 'relier_alkoflix', 'nettoyer_paquets_installes'):
+        d.regler_confort = lambda exclues=(): self.journal.append(('confort', tuple(exclues)))
+        for nom in ('noter_etat_avant', 'franciser', 'relier_alkoflix', 'nettoyer_paquets_installes'):
             setattr(d, nom, (lambda n: lambda *a, **k: self.journal.append(n))(nom))
         d.relier_vstream = lambda avec: self.journal.append(('vstream', avec))
         d.installer_tout = lambda ids: self.journal.append(('installer', tuple(ids))) or True
@@ -169,6 +170,7 @@ class Parcours(unittest.TestCase):
         d.installer()
         eteints = {p['addonid'] for m, p in self.rpc if m == 'Addons.SetAddonEnabled' and p['enabled'] is False}
         self.assertEqual(eteints, set(d.PROPRES_FULL))
+        self.assertIn(('confort', d.PROPRES_FULL), self.journal)   # pas de réglage d'une extension qu'on vient d'éteindre
         self.assertEqual(d.retenue().cle, 'standard')
 
     def test_full_vers_standard_sans_pack_rien_n_est_eteint(self):

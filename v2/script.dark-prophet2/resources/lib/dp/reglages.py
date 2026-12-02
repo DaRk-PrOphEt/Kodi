@@ -71,16 +71,17 @@ def franciser():
         kodi.regler('lookandfeel.soundskin', C.SONS)
 
 
-def regler_confort():
+def regler_confort(exclues=()):
     """Pas de ligne « .. » en tête des listes, une seule question « reprendre ? », interface en 1080p sur
-    Android, Retour arrête le film, réglages de confort des extensions installées."""
+    Android, Retour arrête le film, réglages de confort des extensions installées (sauf `exclues` : celles
+    qu'on vient d'éteindre en changeant de formule)."""
     kodi.regler('filelists.showparentdiritems', False)
     kodi.regler('myvideos.selectaction', REPRENDRE)
     kodi.regler('myvideos.playaction', REPRENDRE)
     # Android seulement : l'interface plafonnée à 1080p (les films restent en 4K). Ailleurs le réglage n'existe pas.
     kodi.regler('videoscreen.limitgui', 1080)
     for addon_id, valeurs in REGLAGES_EXTENSIONS.items():
-        if not kodi.installe(addon_id):
+        if addon_id in exclues or not kodi.installe(addon_id):
             continue
         try:
             extension = xbmcaddon.Addon(addon_id)
