@@ -113,16 +113,17 @@ def vider(dossier, garder=()):
     return libere
 
 
+def taille_fichier(chemin):
+    """Taille d'un fichier, 0 s'il a disparu entre-temps (journal SQLite…)."""
+    try:
+        return os.path.getsize(chemin)
+    except OSError:
+        return 0
+
+
 def taille(dossier, garder=()):
-    total = 0
-    for chemin, _, fichiers in os.walk(dossier):
-        for fichier in fichiers:
-            if not fichier.endswith(garder):
-                try:
-                    total += os.path.getsize(os.path.join(chemin, fichier))
-                except OSError:
-                    pass
-    return total
+    return sum(taille_fichier(os.path.join(chemin, f)) for chemin, _, fichiers in os.walk(dossier)
+               for f in fichiers if not f.endswith(garder))
 
 
 def categories_nettoyables():
@@ -130,7 +131,7 @@ def categories_nettoyables():
     ni progressions, ni bases d'extensions, ni nos sauvegardes et transactions (toutes dans addon_data)."""
     import xbmcvfs
     vignettes = taille(os.path.join(C.PROFIL, 'Thumbnails')) + sum(
-        os.path.getsize(b) for b in glob.glob(os.path.join(C.PROFIL, 'Database', 'Textures*.db*')))
+        taille_fichier(b) for b in glob.glob(os.path.join(C.PROFIL, 'Database', 'Textures*.db*')))
     return [('archives', "Archives d'installation des extensions", taille(C.PAQUETS), True),
             ('temporaires', 'Fichiers temporaires de Kodi', taille(xbmcvfs.translatePath('special://temp/'), garder=('.log',)), True),
             ('vignettes', 'Vignettes (se refont en naviguant : réseau sollicité, Kodi plus lent un moment)', vignettes, False)]

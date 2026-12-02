@@ -46,7 +46,8 @@ REGLAGES_EXTENSIONS = {
     # Conseil des auteurs d'alkoFlix : sans ce réglage, la lecture lancée depuis une fiche de l'habillage
     # peut faire planter Kodi sur certains appareils.
     # « Jamais » pour la synchronisation (Trakt…) : sans cela, TMDb Helper ouvre de lui-même une fenêtre « Fournisseur
-    # de synchronisation » au premier affichage d'une liste (vu au banc, lot 3). Aucune synchronisation dans les formules.
+    # de synchronisation » au premier affichage d'une liste (vu au banc, lot 3). Écrit seulement si rien n'est choisi
+    # (SI_VIDES) : un compte Trakt branché par l'utilisateur reste branché.
     C.TMDBHELPER: {'only_resolve_strm': 'true', 'sync_provider_watched': 'never', 'sync_provider_watchlist': 'never',
                    'sync_provider_collection': 'never', 'sync_provider_scrobbling': 'never'},
     C.INTRO: {'anonymous_usage_reporting': 'false'},
@@ -55,6 +56,7 @@ REGLAGES_EXTENSIONS = {
     C.ALKOFLIX: {'info_extra.window': 'false', 'search.finish.early': 'true',
                  'results.max_total': '15', 'results.max_per_resolution': '6'},
 }
+SI_VIDES = ('sync_provider_watched', 'sync_provider_watchlist', 'sync_provider_collection', 'sync_provider_scrobbling')
 
 
 def franciser():
@@ -89,7 +91,8 @@ def regler_confort(exclues=()):
         try:
             extension = xbmcaddon.Addon(addon_id)
             for cle, valeur in valeurs.items():
-                extension.setSetting(cle, valeur)
+                if cle not in SI_VIDES or not extension.getSetting(cle):
+                    extension.setSetting(cle, valeur)
         except RuntimeError as erreur:
             kodi.log('réglages de %s : %r' % (addon_id, erreur))
     try:

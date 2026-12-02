@@ -326,6 +326,69 @@ class ChangementInterrompu(unittest.TestCase):
         self.assertFalse(self.extensions['plugin.video.vstream'])
         self.assertEqual(d.diagnostic(), [])
 
+    def test_full_sans_extension_facultative_coherente(self):
+        del self.extensions['plugin.video.tidb']          # TheIntroDB n'a pas pu s'installer : on continue sans
+        self.installer('full')
+        self.assertEqual(d.diagnostic(), [])               # pas de « Réparer » proposé indéfiniment
+        self.extensions['plugin.video.vstream'] = False    # obligatoire de la Full éteint : c'est un écart
+        self.assertEqual(d.diagnostic(), ['plugin.video.vstream absent ou éteint'])
+
+    def test_dependance_d_une_extension_gardee_gardee_aussi(self):
+        self.installer('full')
+        vrai = d.rpc
+
+        def rpc(methode, params=None):
+            if methode == 'Addons.GetAddons':   # autre -> vStream -> DNS Python
+                allumees = [a for a, e in self.extensions.items() if e] + ['plugin.video.autre']
+                deps = {'plugin.video.autre': 'plugin.video.vstream', 'plugin.video.vstream': 'script.module.dnspython'}
+                return {'addons': [{'addonid': a, 'dependencies': [{'addonid': deps[a], 'optional': False}] if a in deps else []}
+                                   for a in allumees]}
+            return vrai(methode, params)
+        d.rpc = rpc
+        self.installer('standard')
+        self.assertTrue(self.extensions['plugin.video.vstream'])        # utilisé par une autre extension
+        self.assertTrue(self.extensions['script.module.dnspython'])     # utilisé par vStream, resté allumé
+        self.assertFalse(self.extensions['plugin.video.tidb'])
+
+    def test_reinitialiser_sans_sauvegarde_ne_laisse_pas_de_marqueur(self):
+        self.installer('full')
+        shutil.rmtree(d.SAUVEGARDE, ignore_errors=True)
+        d.reinitialiser()
+        self.assertFalse(os.path.exists(d.MARQUEUR_PACK))
+        self.assertEqual(d.diagnostic(), [])
+
+
+class Trakt(unittest.TestCase):
+    """Les réglages de synchronisation de TMDb Helper ne sont posés que si l'utilisateur n'a rien choisi."""
+    def setUp(self):
+        self.vrais = {n: getattr(d, n) for n in ('installe', 'rpc')}
+        self.reglages = {'sync_provider_watched': 'script.module.tmdbhelper.sync.trakt'}
+        reglages = self.reglages
+
+        class Addon(object):
+            def __init__(self, addon_id):
+                self.id = addon_id
+
+            def getSetting(self, cle):
+                return reglages.get(cle, '') if self.id == d.TMDBHELPER else ''
+
+            def setSetting(self, cle, valeur):
+                if self.id == d.TMDBHELPER:
+                    reglages[cle] = valeur
+        sys.modules['xbmcaddon'].Addon = Addon
+        d.installe, d.rpc = (lambda a: a == d.TMDBHELPER), (lambda *a, **k: {})
+
+    def tearDown(self):
+        for n, v in self.vrais.items():
+            setattr(d, n, v)
+        del sys.modules['xbmcaddon'].Addon
+
+    def test_choix_de_l_utilisateur_garde(self):
+        d.regler_confort()
+        self.assertEqual(self.reglages['sync_provider_watched'], 'script.module.tmdbhelper.sync.trakt')
+        self.assertEqual(self.reglages['sync_provider_watchlist'], 'never')   # vide : la fenêtre ne s'ouvrira pas
+        self.assertEqual(self.reglages['only_resolve_strm'], 'true')
+
 
 class Archives(unittest.TestCase):
     def setUp(self):
@@ -394,6 +457,21 @@ class Nettoyage(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(d.PROFIL, 'Database', 'MyVideos131.db')))
         self.assertTrue(os.path.exists(os.path.join(d.PROFIL, 'addon_data', 'x', 'settings.xml')))
         self.assertIn('Quit', sys.modules['xbmc'].commandes)
+
+    def test_fichier_disparu_pendant_l_estimation(self):
+        vrai = os.path.getsize
+
+        def getsize(chemin):
+            if 'Textures13.db' in chemin:
+                raise FileNotFoundError(chemin)   # journal SQLite effacé entre la liste et la lecture de sa taille
+            return vrai(chemin)
+        self.dialogue(None)
+        os.path.getsize = getsize
+        try:
+            d.nettoyer()
+        finally:
+            os.path.getsize = vrai
+        self.assertIn('environ 2 Mo', self.cases[0][2])
 
 
 class Modules(unittest.TestCase):

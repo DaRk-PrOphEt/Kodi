@@ -63,7 +63,9 @@ def diagnostic():
             ecarts.append('%s absent' % addon_id)
     etats = extensions.etat(formules.PROPRES_FULL)
     for addon_id in reference.propres:
-        if etats.get(addon_id) is not True:
+        # Une extension facultative (TheIntroDB, DNS Python) peut manquer : l'installation continue sans elle, et
+        # « Réparer » n'y changerait rien. Seule une extension présente mais éteinte est un écart.
+        if etats.get(addon_id) is False or (etats.get(addon_id) is None and addon_id not in C.FACULTATIFS):
             ecarts.append('%s absent ou éteint' % addon_id)
     for addon_id in formules.a_desactiver(reference):
         if etats.get(addon_id) is True and not extensions.utilisateurs(addon_id, sauf=formules.PROPRES_FULL):
@@ -156,7 +158,7 @@ def reinitialiser():
     reglages.retirer_touches()
     reglages.relier_vstream(False)
     shutil.rmtree(C.SAUVEGARDE, ignore_errors=True)
-    for fichier in [C.ETAT_AVANT, C.FICHIER_FORMULE, C.FICHIER_FOND] + [os.path.join(C.NOS_DONNEES, f) for _, f in interface.FONDS]:
+    for fichier in [C.ETAT_AVANT, C.FICHIER_FORMULE, C.MARQUEUR_PACK, C.FICHIER_FOND] + [os.path.join(C.NOS_DONNEES, f) for _, f in interface.FONDS]:
         try:
             os.remove(fichier)
         except OSError:

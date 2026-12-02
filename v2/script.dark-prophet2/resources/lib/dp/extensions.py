@@ -144,15 +144,21 @@ def activer(addon_ids, actif):
     """Allume ou éteint des extensions installées (passage d'une formule à l'autre). Kodi n'a pas de
     désinstallation par JSON-RPC ; une extension éteinte ne lance plus de service ni de menu, ses données restent
     (retour à la Full sans rien perdre). Une extension dont une autre extension activée a besoin n'est pas éteinte."""
+    gardees = set()
+    if not actif:
+        # Jusqu'à stabilité : une extension gardée allumée (utilisée ailleurs) garde à son tour ses dépendances.
+        while True:
+            eteintes = set(addon_ids) - gardees
+            nouvelles = {a for a in eteintes if utilisateurs(a, sauf=eteintes)}
+            if not nouvelles:
+                break
+            gardees |= nouvelles
+        for addon_id in sorted(gardees):
+            kodi.log('%s gardé activé : nécessaire à %s' % (addon_id, ', '.join(utilisateurs(addon_id, sauf=set(addon_ids) - gardees))))
     for addon_id in addon_ids:
         details = (kodi.rpc('Addons.GetAddonDetails', {'addonid': addon_id, 'properties': ['enabled']}) or {}).get('addon')
-        if not details or details.get('enabled') == actif:
+        if not details or details.get('enabled') == actif or addon_id in gardees:
             continue
-        if not actif:
-            besoin = utilisateurs(addon_id, sauf=addon_ids)
-            if besoin:
-                kodi.log('%s gardé activé : nécessaire à %s' % (addon_id, ', '.join(besoin)))
-                continue
         kodi.rpc('Addons.SetAddonEnabled', {'addonid': addon_id, 'enabled': actif})
         kodi.log('%s %s' % (addon_id, 'activé' if actif else 'désactivé (hors de la formule)'))
 

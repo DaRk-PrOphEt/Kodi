@@ -145,10 +145,11 @@ def fabriquer(formule):
                  'fichiers': {nom: hashlib.sha256(octets).hexdigest() for nom, octets in sorted(contenu.items())}}
     contenu['manifeste.json'] = json_stable(manifeste)
     tampon = io.BytesIO()
-    with zipfile.ZipFile(tampon, 'w', zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(tampon, 'w', zipfile.ZIP_STORED) as archive:
         for nom in sorted(contenu):
             info = zipfile.ZipInfo(nom, DATE)
-            info.compress_type, info.external_attr, info.create_system = zipfile.ZIP_DEFLATED, 0o644 << 16, 3
+            # Sans compression : les octets ne dépendent pas de la version de zlib (pack reproductible sur toute machine).
+            info.compress_type, info.external_attr, info.create_system = zipfile.ZIP_STORED, 0o644 << 16, 3
             archive.writestr(info, contenu[nom])
     return tampon.getvalue()
 
