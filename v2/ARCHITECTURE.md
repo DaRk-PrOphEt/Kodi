@@ -70,8 +70,23 @@ note la formule visée ; sinon la visée est oubliée. Pas de pack = rien d'autr
 Un pack = zip des dossiers d'habillage (`addon_data/skin.arctic.fuse.3`, `addon_data/script.skinvariables`) +
 `manifeste.json` : `format`, `formule`, `version_pack`, `script_min`, `fichiers` {chemin : sha256}. Refusé avant
 toute écriture si : format inconnu, formule différente de celle demandée, script trop ancien, fichier absent ou en
-trop, empreinte différente, plus toutes les règles 1.x (tailles, chemins, liens, doublons, CRC). Le générateur
-définitif est le lot 3 ; le lot 2 utilise des packs de travail fabriqués à l'atelier.
+trop, empreinte différente, plus toutes les règles 1.x (tailles, chemins, liens, doublons, CRC).
+
+### Générateur (`v2/generateur`)
+
+`python3 v2/generateur/generer.py` refait les trois packs dans `v2/packs` ; `--verifier` dit seulement s'ils sont à
+jour (test `test_packs_du_depot_a_jour`). `definition.py` décrit UNE fois ce qui est commun (menu latéral, sous-menus =
+vraies catégories d'alkoFlix et de Catch-up TV, Options, recherche) ; les formules ne diffèrent que par `rangees()` et
+`REGLAGES`. `socle/` = réglages d'Arctic Fuse 3 communs et vues. Fabrication reproductible : fichiers triés, date fixe,
+zip non compressé (mêmes octets quelle que soit la version de zlib). Tout est contrôlé avant d'écrire : fichiers
+autorisés, mots interdits (clé, mot de passe, chemin personnel, `@`, restes de la 1.x), JSON/XML lisibles, menus
+référencés présents, icônes connues, aucune rangée dynamique ni Spotlight en Allégée, aucun composant Full ailleurs.
+
+Icônes (constaté au banc) : dans une rangée de tuiles, l'élément choisi devient une tuile blanche ; une icône blanche
+(alkoFlix, `extras/icons`) y disparaît. Seules les icônes `Default….png` de l'habillage sont redessinées sombres au
+focus, mais elles débordent dans la liste du menu latéral. Chaque sous-menu est donc écrit deux fois :
+`<menu>submenu` (menu latéral, glyphes `extras/icons`) et `<menu>tuilessubmenu` (rangées, icônes `Default…`) ;
+`definition.ICONES` donne pour chaque entrée le couple (tuile, glyphe).
 
 ## Transactions, verrou, sauvegardes (repris tels quels de la 1.17.8)
 
