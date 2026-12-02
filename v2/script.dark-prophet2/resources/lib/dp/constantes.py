@@ -46,6 +46,18 @@ DEPOTS = {SKIN: 'repository.jurialmunkey', ALKOFLIX: 'repository.alkoflix', CATC
 FACULTATIFS = (LANGUE, SONS, SAISIE, FLUX, YOUTUBE, UPNEXT, INTRO, DNS, 'repository.tidb.repo')
 
 PACKS_URL = 'https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/packs/'
+# Métadonnées signées : version, nom et empreinte du dernier pack de chaque formule (voir dp/mises_a_jour.py).
+METADONNEES = 'derniere.json'
+# Clés publiques Ed25519 de l'éditeur : {identifiant: (rôle, clé hex)}. La principale signe les publications ; la
+# clé de secours, gardée ailleurs, signe aussi et peut seule révoquer la principale (voir v2/DISTRIBUTION.md).
+# Vide tant que l'éditeur n'a pas créé ses clés : aucune mise à jour d'interface n'est alors acceptée. Une clé de
+# test n'a jamais sa place ici (contrôlé par la CI et par v2/distribution/generer_depot.py).
+CLES_PUBLIQUES = {}
+CLES_REVOQUEES = ()
+# Numéro des métadonnées publiées avec cette version du script : jamais moins, même sur un appareil neuf.
+NUMERO_MIN = 0
+# La 1.x (autre identifiant, autre dépôt) : la 2.0 ne s'installe pas à côté.
+ANCIENNE_VERSION = ('script.dark-prophet', 'repository.dark-prophet')
 # Limites d'un pack : les vrais font environ 12 Ko compressés, 45 Ko décompressés, 14 fichiers. Large marge,
 # mais un fichier détourné ne peut pas saturer la mémoire ni le stockage d'un boîtier modeste.
 PACK_MAX_TELECHARGE = 5 * 1024 * 1024   # octets reçus

@@ -36,8 +36,8 @@ class Reproductible(unittest.TestCase):
 
     def test_packs_du_depot_a_jour(self):
         for f in D.FORMULES:
-            with open(os.path.join(G.SORTIE, 'af3-%s.zip' % f), 'rb') as source:
-                self.assertEqual(source.read(), G.fabriquer(f), 'v2/packs/af3-%s.zip : relancer generer.py' % f)
+            with open(os.path.join(G.SORTIE, G.nom_pack(f)), 'rb') as source:
+                self.assertEqual(source.read(), G.fabriquer(f), 'v2/packs/%s : relancer generer.py' % G.nom_pack(f))
 
     def test_acceptes_par_le_script_pour_leur_seule_formule(self):
         for f in D.FORMULES:

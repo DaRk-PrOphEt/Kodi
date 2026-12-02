@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # Service lancé par Kodi au démarrage : termine une mise en place interrompue (quand c'est sans risque), retire
-# les archives d'installation anciennes, puis rafraîchit les rangées de reprise et de favoris quand leur contenu
+# les archives d'installation anciennes, programme (au plus une fois par semaine, sans réseau à ce moment) la
+# vérification des mises à jour de l'interface, puis rafraîchit les rangées de reprise et de favoris quand leur contenu
 # change (formules avec rangées dynamiques seulement). N'importe ni l'interface graphique ni l'installation.
 import os
 import sys
@@ -17,4 +18,7 @@ if transactions.transaction_en_attente(C.ADDON_DATA):
     packs.reprendre_au_demarrage()
 with kodi.chrono('service : archives anciennes'):
     stockage.nettoyer_paquets()
+with kodi.chrono('service : mises à jour'):
+    from dp import verification  # noqa: E402
+    verification.programmer(formules.retenue())
 listes.surveiller(formules.retenue)

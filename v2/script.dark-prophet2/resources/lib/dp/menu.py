@@ -3,15 +3,19 @@
 un module n'est importé que si son action est choisie."""
 import importlib
 
+import xbmcgui
+
 from dp import constantes as C
 from dp import formules
 from dp import kodi
 from dp import transactions
 
 
-def entrees(ecarts=()):
+def entrees(ecarts=(), nouvelle=None):
     installee = formules.retenue() is not None
     lignes = [('Réparer l\'installation (incohérence détectée)', 'installation', 'reparer')] if ecarts else []
+    if nouvelle and not ecarts:
+        lignes.append(('Installer la nouvelle interface (%s)' % nouvelle, 'installation', 'mettre_a_jour'))
     lignes += [("Mettre l'interface à jour ou changer de formule" if installee else 'Installer DaRk-PrOphEt',
                 'installation', 'installer')]
     if installee:
@@ -23,14 +27,26 @@ def entrees(ecarts=()):
 
 
 def afficher():
+    """Pendant que l'assistant est ouvert, la vérification en arrière-plan ne se lance pas."""
+    xbmcgui.Window(10000).setProperty('DarkProphet.Assistant', '1')
+    try:
+        _afficher()
+    finally:
+        xbmcgui.Window(10000).clearProperty('DarkProphet.Assistant')
+
+
+def _afficher():
     if transactions.transaction_en_attente(C.ADDON_DATA):
         from dp import packs
         packs.reprendre_au_lancement()
-    from dp import installation
+    from dp import installation, mises_a_jour
     ecarts = installation.diagnostic()
     if ecarts:
         kodi.log('incohérence : %s' % ' ; '.join(ecarts))
-    lignes = entrees(ecarts)
+    formule = formules.retenue()
+    mises_a_jour.verifier_a_l_ouverture(formule, installation.version_script())
+    trouvee = mises_a_jour.disponible(formule)
+    lignes = entrees(ecarts, trouvee and trouvee[0])
     choix = kodi.dialog().select(C.TITRE, [libelle for libelle, _, _ in lignes])
     if choix < 0:
         return

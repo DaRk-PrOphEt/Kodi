@@ -8,6 +8,7 @@ joue le rôle de GitHub (404, 500, coupure, lenteur). Variable facultative
 LOT0_SOURCE : dossier contenant un autre default.py (pour rejouer les tests
 sur une ancienne version).
 """
+import hashlib
 import io
 import os
 import shutil
@@ -23,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kodi_factice import RACINE, SANDBOX, default as d, manifeste   # noqa: E402
+from dp import mises_a_jour as M   # noqa: E402
 
 SKIN = 'skin.arctic.fuse.3'
 SETTINGS = 'addon_data/%s/settings.xml' % SKIN
@@ -104,14 +106,33 @@ class Base(unittest.TestCase):
 
     def servir(self, contenu, nom='p.zip'):
         Faux.reponses['/' + nom] = contenu
-        return d.telecharger_pack(nom, 'standard', '2.0.0')
+        return self.obtenir(nom, contenu)
+
+    def obtenir(self, nom, contenu=b''):
+        """Parcours 2.0 : archive téléchargée contre la taille et l'empreinte publiées (métadonnées signées, testées
+        à part), puis manifeste du pack. None et un message si refusé."""
+        publie = {'fichier': nom, 'taille': min(len(contenu), d.PACK_MAX_TELECHARGE) or 1,
+                  'sha256': hashlib.sha256(contenu).hexdigest()}
+        try:
+            archive = M.telecharger_pack(publie)
+        except M.Refus as erreur:
+            self.messages.append(str(erreur))
+            return None
+        try:
+            raison = d.verifier_pack(archive, 'standard', '2.0.0')
+        except zipfile.BadZipFile as erreur:
+            raison = str(erreur)
+        if raison:
+            self.messages.append(raison)
+            return None
+        return archive
 
 
 class Reseau(Base):
     def test_telechargement_interrompu(self):
         Faux.reponses['/p.zip'] = coupure
-        self.assertIsNone(d.telecharger_pack('p.zip', 'standard', '2.0.0'))
-        self.assertEqual(self.messages, ['Téléchargement impossible. Vérifie la connexion puis relance.'])
+        self.assertIsNone(self.obtenir('p.zip', b'x' * 100000))
+        self.assertEqual(self.messages, ["Téléchargement de l'interface interrompu. Relance plus tard."])
 
     def test_coupure_sur_fond_sans_exception_ni_image_tronquee(self):
         # 2.0 : l'image « Plus » de la 1.x n'existe plus (elle modifiait un fichier d'Arctic Fuse 3).
@@ -130,20 +151,22 @@ class Reseau(Base):
 
     def test_timeout(self):
         Faux.reponses['/p.zip'] = lent
-        self.assertIsNone(d.telecharger_pack('p.zip', 'standard', '2.0.0'))
+        self.assertIsNone(self.obtenir('p.zip', b'x'))
         self.assertEqual(len(self.messages), 1)
 
-    def test_404_silencieux_et_500_annonce(self):
-        self.assertIsNone(d.telecharger_pack('absent.zip', 'standard', '2.0.0'))
-        self.assertEqual(self.messages, [])
+    def test_404_et_500_annonces(self):
+        self.assertIsNone(self.obtenir('absent.zip', b'x'))
+        self.assertIn('erreur 404', self.messages[-1])
         Faux.reponses['/p.zip'] = erreur500
-        self.assertIsNone(d.telecharger_pack('p.zip', 'standard', '2.0.0'))
-        self.assertEqual(self.messages, ['Téléchargement refusé (erreur 500).'])
+        self.assertIsNone(self.obtenir('p.zip', b'x'))
+        self.assertIn('erreur 500', self.messages[-1])
 
-    def test_muet_ne_dit_rien(self):
-        Faux.reponses['/p.zip'] = coupure
-        self.assertIsNone(d.telecharger_pack('p.zip', 'standard', '2.0.0', muet=True))
-        self.assertEqual(self.messages, [])
+    def test_archive_differente_de_celle_publiee(self):
+        Faux.reponses['/p.zip'] = faire_zip(BON)
+        self.assertIsNone(self.obtenir('p.zip', faire_zip(dict(BON, **{SETTINGS: '<settings/>'}))))
+        self.assertIn('ne correspond pas', self.messages[-1])
+        self.assertIsNone(self.obtenir('p.zip', faire_zip(BON) + b'x'))   # archive tronquée par rapport à l'annonce
+        self.assertIn('ne correspond pas', self.messages[-1])
 
     def test_lecture_reseau_bornee(self):
         """A1 : on ne lit jamais plus que la limite + 1 octet, même si le serveur envoie plus."""
@@ -166,13 +189,11 @@ class Reseau(Base):
                 lus.append((taille, len(donnees)))
                 return donnees
 
-        ancien = d.PACK_MAX_TELECHARGE
-        d.PACK_MAX_TELECHARGE = 1000
+        Faux.reponses['/p.zip'] = b'PK' + b'x' * 3000000
         d.urlopen = lambda url, timeout=30: Espion(vrai(url, timeout=timeout))
         try:
-            self.assertIsNone(self.servir(b'PK' + b'x' * 3000000))
+            self.assertIsNone(self.obtenir('p.zip', b'x' * 1000))   # taille publiée : 1000 octets
         finally:
-            d.PACK_MAX_TELECHARGE = ancien
             d.urlopen = vrai
         self.assertEqual(lus, [((1001,), 1001)])
 
@@ -195,7 +216,7 @@ class Validation(Base):
                                    zipfile.ZIP_STORED))
         brut[brut.index(b'{"ok": 1}') + 12] ^= 0xFF
         self.refuse(bytes(brut))
-        self.assertEqual(self.messages, ['Téléchargement impossible. Vérifie la connexion puis relance.'])
+        self.assertIn('entrée corrompue', self.messages[-1])
 
     def test_zip_vide(self):
         self.refuse(faire_zip({}))
@@ -297,7 +318,7 @@ class Validation(Base):
                 with zipfile.ZipFile(os.path.join(packs_1x, nom)) as origine:
                     entrees = {i.filename: origine.read(i) for i in origine.infolist() if not i.is_dir()}
                 Faux.reponses['/' + nom] = faire_zip(entrees)
-                archive = d.telecharger_pack(nom, 'standard', '2.0.0')
+                archive = self.obtenir(nom, Faux.reponses['/' + nom])
                 self.assertIsNotNone(archive)
                 cible = tempfile.mkdtemp(dir=SANDBOX)
                 self.assertEqual(d.ecrire_pack(archive, cible), 14)

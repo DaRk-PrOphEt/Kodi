@@ -8,12 +8,12 @@ import shutil
 import xbmc
 import xbmcaddon
 
-from dp import archives
 from dp import constantes as C
 from dp import extensions
 from dp import formules
 from dp import interface
 from dp import kodi
+from dp import mises_a_jour
 from dp import packs
 from dp import reglages
 from dp import sauvegardes
@@ -81,29 +81,55 @@ def reparer():
         installer(imposee=formule)
 
 
-def installer(imposee=None):
+def ancienne_version():
+    """La 1.x (script ou dépôt) encore installée : la 2.0 ne s'installe pas à côté, et ne la supprime jamais."""
+    return [addon_id for addon_id in C.ANCIENNE_VERSION if kodi.installe(addon_id)]
+
+
+def mettre_a_jour():
+    """Nouvelle interface publiée pour la formule en place : même parcours, formule gardée."""
+    formule = formules.retenue()
+    if formule is not None:
+        installer(imposee=formule, question="Installer la nouvelle interface (formule %s) ?[CR]Tes comptes, favoris, "
+                                            "reprises et réglages personnels ne sont pas touchés.")
+
+
+def installer(imposee=None, question=None):
     """Installation neuve, mise à jour de l'interface, passage d'une formule à l'autre et réparation : même parcours.
-    Rien n'est remplacé tant que les extensions obligatoires et le pack vérifié ne sont pas là."""
+    Rien n'est modifié tant que les métadonnées signées et le pack ne sont pas vérifiés ; rien n'est remplacé
+    tant que les extensions obligatoires ne sont pas là."""
+    if ancienne_version():
+        kodi.dialog().ok(C.TITRE, "L'ancienne version de DaRk-PrOphEt (1.x) est installée sur ce Kodi. La 2.0 s'installe "
+                                  "sur une installation de Kodi propre (Kodi désinstallé puis réinstallé, ou ses données "
+                                  "effacées) : rien n'a été modifié, et rien de l'ancienne version n'est supprimé.")
+        return
     actuelle = formules.retenue()
     formule = imposee or choisir_formule(actuelle)
     if formule is None:
         return
-    question = ("Remettre en ordre la formule %s ?[CR]L'interface et les extensions de la formule sont réinstallées ; tes "
-                "comptes, favoris et reprises ne sont pas touchés." if imposee else
-                "Installer la formule %s ?[CR]Kodi passera en français. Les réglages actuels de l'interface seront remplacés "
-                "(« Réinitialiser les réglages » remet ceux d'avant).")
+    question = question or ("Remettre en ordre la formule %s ?[CR]L'interface et les extensions de la formule sont "
+                            "réinstallées ; tes comptes, favoris et reprises ne sont pas touchés." if imposee else
+                            "Installer la formule %s ?[CR]Kodi passera en français. Les réglages actuels de l'interface "
+                            "seront remplacés (« Réinitialiser les réglages » remet ceux d'avant).")
     if not kodi.dialog().yesno(C.TITRE, question % formule.libelle.split(' :')[0]):
+        return
+    # Le pack d'abord : métadonnées signées, empreinte et manifeste vérifiés avant toute modification de Kodi.
+    try:
+        archive, pack, contenu = mises_a_jour.obtenir_pack(formule.cle, version_script())
+    except mises_a_jour.Refus as erreur:
+        kodi.dialog().ok(C.TITRE, "%s[CR]Rien n'a été modifié." % erreur)
         return
     if not stockage.controler_place():
         return
     reglages.noter_etat_avant()
     if not extensions.installer_tout(formule.extensions):
         return
-    # Le pack d'abord : tant qu'il n'est pas là et vérifié, rien d'autre ne change (réglages, extensions éteintes…).
-    archive = archives.telecharger_pack(formule.pack, formule.cle, version_script())
-    if archive is None:
-        kodi.dialog().ok(C.TITRE, "Les extensions sont installées, mais la configuration de l'interface n'a pas pu être "
-                                  "téléchargée ou vérifiée : rien d'autre n'a été modifié. Relance plus tard.")
+    # Une dépendance que Kodi vient d'installer peut être dans une version signalée incompatible.
+    probleme = mises_a_jour.bloquees(contenu)
+    if probleme:
+        nom, installee, raison = probleme[0]
+        kodi.dialog().ok(C.TITRE, "%s %s pose problème avec l'interface%s : elle n'a pas été modifiée. Relance plus tard."
+                                  % (nom, installee, (' (%s)' % raison) if raison else ''))
         return
     fond = interface.choisir_fond(redemander=actuelle is None)
     eteintes = formules.a_desactiver(formule)

@@ -50,7 +50,8 @@ sys.modules.update({'xbmc': xbmc, 'xbmcvfs': xbmcvfs, 'xbmcgui': xbmcgui, 'xbmca
 sys.path.insert(0, os.path.join(SOURCE, 'resources', 'lib'))
 
 MODULES = ('constantes', 'kodi', 'formules', 'extensions', 'reglages', 'archives', 'transactions', 'verrou', 'sauvegardes',
-           'packs', 'interface', 'listes', 'stockage', 'telephone', 'catchup', 'recherche', 'installation', 'menu')
+           'packs', 'interface', 'listes', 'stockage', 'telephone', 'catchup', 'recherche', 'signature', 'verification',
+           'mises_a_jour', 'installation', 'menu')
 modules = [importlib.import_module('dp.' + nom) for nom in MODULES]
 
 

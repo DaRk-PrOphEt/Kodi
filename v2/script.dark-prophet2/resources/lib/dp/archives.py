@@ -9,14 +9,10 @@ import stat
 import unicodedata
 import zipfile
 import zlib
-from http.client import HTTPException
-from io import BytesIO
-from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from xml.etree import ElementTree
 
 from dp import constantes as C
-from dp import kodi
 
 MANIFESTE = 'manifeste.json'
 MANIFESTE_MAX = 256 * 1024
@@ -75,10 +71,11 @@ def membres_autorises(archive, racine):
         yield info, os.path.join(racine, *morceaux[1:])
 
 
-def verifier_pack(archive, formule=None, version_script=None):
+def verifier_pack(archive, formule=None, version_script=None, version_pack=None):
     """Contrôle un pack AVANT toute écriture. Renvoie None s'il est utilisable, sinon la raison du refus.
     Lève zipfile.BadZipFile si une entrée est corrompue. formule : clé attendue dans le manifeste ;
-    version_script : la nôtre, comparée au minimum exigé par le pack."""
+    version_script : la nôtre, comparée au minimum exigé par le pack ; version_pack : celle annoncée par les
+    métadonnées signées."""
     entrees = archive.infolist()
     if not entrees:
         return 'archive vide'
@@ -127,7 +124,7 @@ def verifier_pack(archive, formule=None, version_script=None):
         raise zipfile.BadZipFile('lecture impossible : %r' % erreur)
     if mauvais:
         raise zipfile.BadZipFile('entrée corrompue : %s' % mauvais)
-    raison = verifier_manifeste(archive, contenu, formule, version_script)
+    raison = verifier_manifeste(archive, contenu, formule, version_script, version_pack)
     if raison:
         return raison
     for nom, info in contenu.items():
@@ -150,7 +147,7 @@ def version(texte):
         return None
 
 
-def verifier_manifeste(archive, contenu, formule, version_script):
+def verifier_manifeste(archive, contenu, formule, version_script, version_pack=None):
     try:
         manifeste = json.loads(archive.read(contenu[MANIFESTE]))
     except ValueError:
@@ -161,6 +158,8 @@ def verifier_manifeste(archive, contenu, formule, version_script):
         return 'format de pack inconnu (%r)' % manifeste['format']
     if formule is not None and manifeste.get('formule') != formule:
         return 'pack prévu pour une autre formule (%r)' % manifeste.get('formule')
+    if version_pack is not None and manifeste.get('version_pack') != version_pack:
+        return 'version du pack différente de celle publiée (%r)' % manifeste.get('version_pack')
     minimum = version(manifeste.get('script_min'))
     if minimum is None:
         return 'version minimale du script illisible'
@@ -180,29 +179,4 @@ def verifier_manifeste(archive, contenu, formule, version_script):
     for nom in sorted(presents):
         if hashlib.sha256(archive.read(contenu[nom])).hexdigest() != empreintes[nom]:
             return 'empreinte différente : %s' % nom
-    return None
-
-
-def telecharger_pack(nom, formule, version_script, muet=False):
-    """Renvoie l'archive vérifiée, ou None (pas encore publié, réseau en panne, pack inutilisable).
-    Rien n'est écrit sur l'appareil ici."""
-    try:
-        donnees = telecharger(C.PACKS_URL + nom, C.PACK_MAX_TELECHARGE)
-        if donnees is None:
-            kodi.log('pack %s trop gros, refusé' % nom)
-            return None
-        archive = zipfile.ZipFile(BytesIO(donnees))
-        raison = verifier_pack(archive, formule, version_script)
-        if raison is None:
-            kodi.log('pack %s accepté (sha256 %s)' % (nom, hashlib.sha256(donnees).hexdigest()[:16]))
-            return archive
-        kodi.log('pack %s refusé : %s' % (nom, raison))
-    except HTTPError as erreur:
-        kodi.log('pack %s : erreur %s' % (nom, erreur.code))
-        if not muet and erreur.code != 404:
-            kodi.dialog().ok(C.TITRE, 'Téléchargement refusé (erreur %s).' % erreur.code)
-    except (URLError, OSError, HTTPException, zipfile.BadZipFile) as erreur:
-        kodi.log('pack %s : %r' % (nom, erreur))
-        if not muet:
-            kodi.dialog().ok(C.TITRE, 'Téléchargement impossible. Vérifie la connexion puis relance.')
     return None

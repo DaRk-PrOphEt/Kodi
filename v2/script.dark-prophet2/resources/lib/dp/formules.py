@@ -6,7 +6,7 @@ import os
 
 from dp import constantes as C
 
-Formule = collections.namedtuple('Formule', 'cle libelle pack extensions propres rangees_dynamiques')
+Formule = collections.namedtuple('Formule', 'cle libelle extensions propres rangees_dynamiques')
 
 # Communes aux trois : l'interface, alkoFlix, Catch-up TV et le confort (facultatifs).
 SOCLE = (C.LANGUE, C.SONS, C.SAISIE, C.SKIN, C.ALKOFLIX, C.CATCHUP, C.FLUX, C.YOUTUBE, C.UPNEXT)
@@ -14,9 +14,9 @@ SOCLE = (C.LANGUE, C.SONS, C.SAISIE, C.SKIN, C.ALKOFLIX, C.CATCHUP, C.FLUX, C.YO
 PROPRES_FULL = (C.VSTREAM, C.DNS, C.INTRO)
 
 FORMULES = collections.OrderedDict((f.cle, f) for f in (
-    Formule('allegee', 'Allégée : menus seulement, pour les boîtiers modestes', 'af3-allegee.zip', SOCLE, (), False),
-    Formule('standard', "Standard : jaquettes, Spotlight et reprise à l'accueil", 'af3-standard.zip', SOCLE, (), True),
-    Formule('full', "Full : Standard + vStream et « Passer l'intro »", 'af3-full.zip', SOCLE + PROPRES_FULL, PROPRES_FULL, True),
+    Formule('allegee', 'Allégée : menus seulement, pour les boîtiers modestes', SOCLE, (), False),
+    Formule('standard', "Standard : jaquettes, Spotlight et reprise à l'accueil", SOCLE, (), True),
+    Formule('full', "Full : Standard + vStream et « Passer l'intro »", SOCLE + PROPRES_FULL, PROPRES_FULL, True),
 ))
 PAR_DEFAUT = 'standard'
 

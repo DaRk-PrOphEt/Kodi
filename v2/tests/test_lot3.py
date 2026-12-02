@@ -277,8 +277,12 @@ class PlaceAvantInstallation(unittest.TestCase):
     MO = 1000 * 1000
 
     def setUp(self):
-        self.vrais = {n: getattr(d, n) for n in ('noter_etat_avant', 'installer_tout', 'installe', 'place_libre')}
+        self.vrais = {n: getattr(d, n) for n in ('noter_etat_avant', 'installer_tout', 'installe', 'place_libre',
+                                                  'obtenir_pack', 'version_script')}
         self.questions, self.messages, self.appels, self.reponses = [], [], [], []
+        # Pack signé déjà vérifié (testé à part) : le contrôle de place vient juste après.
+        d.obtenir_pack = lambda formule, version: ('ARCHIVE', {}, {'emis': '2026-12-01', 'bloques': []})
+        d.version_script = lambda: '2.0.0'
         d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]), yesno=self.repondre,
                                          select=lambda titre, lignes, **k: 1)   # formule Standard
         d.noter_etat_avant = lambda: None

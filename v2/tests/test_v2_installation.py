@@ -14,10 +14,13 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kodi_factice import SANDBOX, SKIN, SOURCE, d, manifeste   # noqa: E402
+from dp import mises_a_jour as M   # noqa: E402
 
 REGLAGES = 'addon_data/%s/settings.xml' % SKIN
 NOEUD = 'addon_data/script.skinvariables/nodes/%s/skinvariables-shortcut-hubs.json' % SKIN
 BON = {REGLAGES: b'<settings version="2"><setting id="a">1</setting></settings>', NOEUD: b'[]'}
+CONTENU = {'emis': '2026-12-01', 'bloques': []}   # métadonnées signées (déjà vérifiées) vues par l'installation
+AUJOURD_HUI = d.aujourd_hui
 
 
 def zipper(entrees, **k):
@@ -87,7 +90,6 @@ class Formules(unittest.TestCase):
         self.assertFalse(f['allegee'].rangees_dynamiques)
         self.assertTrue(f['standard'].rangees_dynamiques and f['full'].rangees_dynamiques)
         self.assertEqual(set(f['full'].extensions) - set(f['standard'].extensions), {d.VSTREAM, d.DNS, d.INTRO})
-        self.assertEqual(len({x.pack for x in f.values()}), 3)
 
     def test_dns_python_seulement_en_full(self):
         self.assertNotIn(d.DNS, d.FORMULES['allegee'].extensions)
@@ -113,7 +115,7 @@ class Parcours(unittest.TestCase):
 
     def setUp(self):
         noms = ('installer_tout', 'installe', 'noter_etat_avant', 'franciser', 'regler_confort', 'relier_alkoflix',
-                'relier_vstream', 'telecharger_pack', 'choisir_fond', 'appliquer_ici', 'nettoyer_paquets_installes',
+                'relier_vstream', 'obtenir_pack', 'choisir_fond', 'appliquer_ici', 'nettoyer_paquets_installes',
                 'rpc', 'place_libre', 'version_script', 'FICHIER_FORMULE')
         self.vrais = {n: getattr(d, n) for n in noms}
         self.journal, self.messages = [], []
@@ -121,7 +123,7 @@ class Parcours(unittest.TestCase):
                                          select=lambda titre, lignes, **k: self.choix)
         self.choix = 1
         d.FICHIER_FORMULE = os.path.join(tempfile.mkdtemp(dir=SANDBOX), 'formule')
-        d.installe = lambda a: True
+        d.installe = lambda a: a not in d.ANCIENNE_VERSION
         d.place_libre = lambda c: 10 ** 12
         d.version_script = lambda: '2.0.0'
         d.regler_confort = lambda exclues=(): self.journal.append(('confort', tuple(exclues)))
@@ -129,7 +131,7 @@ class Parcours(unittest.TestCase):
             setattr(d, nom, (lambda n: lambda *a, **k: self.journal.append(n))(nom))
         d.relier_vstream = lambda avec: self.journal.append(('vstream', avec))
         d.installer_tout = lambda ids: self.journal.append(('installer', tuple(ids))) or True
-        d.telecharger_pack = lambda nom, formule, version: self.journal.append(('pack', nom, formule)) or 'ARCHIVE'
+        d.obtenir_pack = lambda formule, version: self.journal.append(('pack', formule)) or ('ARCHIVE', {}, CONTENU)
         d.choisir_fond = lambda redemander=True: None
         d.appliquer_ici = lambda archive, formule, version, apres=None: self.journal.append(('appliquer', formule.cle)) or True
         self.rpc = []
@@ -141,7 +143,8 @@ class Parcours(unittest.TestCase):
 
     def test_installation_standard(self):
         d.installer()
-        self.assertIn(('pack', 'af3-standard.zip', 'standard'), self.journal)
+        self.assertIn(('pack', 'standard'), self.journal)
+        self.assertLess(self.journal.index(('pack', 'standard')), [i for i, j in enumerate(self.journal) if j[0] == 'installer'][0])
         self.assertIn(('appliquer', 'standard'), self.journal)
         self.assertEqual(d.retenue().cle, 'standard')
         self.assertIn('nettoyer_paquets_installes', self.journal)
@@ -150,15 +153,35 @@ class Parcours(unittest.TestCase):
     def test_obligatoire_absent_rien_d_autre(self):
         d.installer_tout = lambda ids: False
         d.installer()
-        self.assertEqual([j for j in self.journal if j != 'noter_etat_avant'], [])
+        self.assertEqual([j for j in self.journal if j != 'noter_etat_avant' and j[0] != 'pack'], [])
         self.assertIsNone(d.retenue())
 
     def test_pack_introuvable_interface_intacte(self):
-        d.telecharger_pack = lambda *a: None
+        d.obtenir_pack = lambda *a: (_ for _ in ()).throw(M.Refus('Téléchargement impossible.'))
         d.installer()
-        self.assertFalse(any(isinstance(j, tuple) and j[0] == 'appliquer' for j in self.journal))
+        self.assertEqual(self.journal, [])   # rien : ni extensions, ni réglages, ni état d'avant
         self.assertIsNone(d.retenue())
-        self.assertIn("rien d'autre n'a été modifié", self.messages[-1])
+        self.assertIn("Rien n'a été modifié", self.messages[-1])
+
+    def test_ancienne_version_installee_refus_sans_rien_toucher(self):
+        d.installe = lambda a: a == 'script.dark-prophet'
+        d.installer()
+        self.assertEqual(self.journal, [])
+        self.assertIn('installation de Kodi propre', self.messages[-1])
+        self.assertIn("rien de l'ancienne version n'est supprimé", self.messages[-1])
+
+    def test_dependance_bloquee_apres_installation_interface_intacte(self):
+        contenu = dict(CONTENU, bloques=[{'id': d.SKIN, 'versions': ['3.6.2'], 'jusqu_au': '2099-01-01', 'raison': 'test'}])
+        d.obtenir_pack = lambda formule, version: ('ARCHIVE', {}, contenu)
+        vrai = d.rpc
+        d.rpc = lambda m, p=None: {'addon': {'version': '3.6.2'}} if m == 'Addons.GetAddonDetails' else vrai(m, p)
+        d.aujourd_hui = lambda: d.date('2026-12-02')
+        try:
+            d.installer()
+        finally:
+            d.aujourd_hui = AUJOURD_HUI
+        self.assertFalse(any(isinstance(j, tuple) and j[0] == 'appliquer' for j in self.journal))
+        self.assertIn('pose problème', self.messages[-1])
 
     def test_full_puis_standard_eteint_les_composants_full(self):
         self.choix = 2
@@ -178,11 +201,11 @@ class Parcours(unittest.TestCase):
         d.installer()
         self.rpc[:], self.journal[:] = [], []
         self.choix = 1
-        d.telecharger_pack = lambda *a: None
+        d.obtenir_pack = lambda *a: (_ for _ in ()).throw(M.Refus('Téléchargement impossible.'))
         d.installer()
         self.assertFalse(any(m == 'Addons.SetAddonEnabled' for m, p in self.rpc))
         self.assertNotIn(('vstream', False), self.journal)
-        self.assertEqual([j for j in self.journal if j not in ('noter_etat_avant',) and j[0] != 'installer'], [])
+        self.assertEqual(self.journal, [])
         self.assertEqual(d.retenue().cle, 'full')
 
     def test_bascule_interrompue_puis_reprise_note_la_nouvelle_formule(self):
@@ -229,14 +252,14 @@ class Coupure(BaseException):
 
 class ChangementInterrompu(unittest.TestCase):
     """Passage Full -> Standard coupé après chaque étape, puis redémarrage (reprise) et contrôle de cohérence."""
-    ETAPES = ('installer_tout', 'telecharger_pack', 'choisir_fond', 'activer', 'franciser', 'regler_confort', 'relier_alkoflix',
+    ETAPES = ('obtenir_pack', 'installer_tout', 'choisir_fond', 'activer', 'franciser', 'regler_confort', 'relier_alkoflix',
               'relier_vstream', 'viser', 'appliquer_ici', 'conclure', 'nettoyer_paquets_installes')
 
     def setUp(self):
         sys.path.insert(0, os.path.join(os.path.dirname(SOURCE), 'generateur'))
         import generer
         self.packs = {f: generer.fabriquer(f) for f in ('standard', 'full')}
-        self.noms = ('installer_tout', 'telecharger_pack', 'choisir_fond', 'franciser', 'regler_confort', 'relier_alkoflix',
+        self.noms = ('installer_tout', 'obtenir_pack', 'choisir_fond', 'franciser', 'regler_confort', 'relier_alkoflix',
                      'relier_vstream', 'nettoyer_paquets_installes', 'rpc', 'installe', 'changer_habillage', 'place_libre',
                      'version_script', 'ADDON_DATA', 'SAUVEGARDE', 'FICHIER_FORMULE', 'MARQUEUR_PACK', 'noter_etat_avant',
                      'activer', 'viser', 'appliquer_ici', 'conclure', 'NOS_DONNEES')
@@ -271,13 +294,13 @@ class ChangementInterrompu(unittest.TestCase):
             if methode == 'Addons.GetAddons':
                 return {'addons': [{'addonid': a, 'dependencies': []} for a, e in self.extensions.items() if e]}
             return {}
-        d.rpc, d.installe, d.changer_habillage = rpc, lambda a: True, lambda skin: True
+        d.rpc, d.installe, d.changer_habillage = rpc, lambda a: a not in d.ANCIENNE_VERSION, lambda skin: True
         d.place_libre, d.version_script = lambda c: 10 ** 12, lambda: '2.0.0'
         for nom in ('installer_tout', 'franciser', 'regler_confort', 'relier_alkoflix', 'relier_vstream', 'noter_etat_avant',
                     'nettoyer_paquets_installes'):
             setattr(d, nom, lambda *a, **k: True)
         d.choisir_fond = lambda redemander=True: None
-        d.telecharger_pack = lambda nom, formule, version: zipfile.ZipFile(io.BytesIO(self.packs[formule]))
+        d.obtenir_pack = lambda formule, version: (zipfile.ZipFile(io.BytesIO(self.packs[formule])), {}, CONTENU)
 
     def installer(self, cle):
         self.choix = list(d.FORMULES).index(cle)
@@ -509,7 +532,8 @@ print(','.join(charges))
         r = self.lancer(code)
         self.assertEqual(r.returncode, 0, r.stderr)
         charges = set(r.stdout.strip().split(','))
-        for interdit in ('dp.installation', 'dp.telephone', 'dp.catchup', 'dp.menu', 'dp.archives', 'dp.packs'):
+        for interdit in ('dp.installation', 'dp.telephone', 'dp.catchup', 'dp.menu', 'dp.archives', 'dp.packs',
+                         'dp.mises_a_jour', 'dp.signature'):
             self.assertNotIn(interdit, charges)
 
     def test_aucun_reste_de_la_1x(self):

@@ -1,0 +1,53 @@
+{
+ "note": "Copies telles quelles, jamais modifiées. Seul usage : vérifier des signatures Ed25519 (dp/signature.py). Pour mettre à jour : télécharger la roue depuis PyPI, comparer son SHA-256 à celui publié par PyPI et le code au tag GitHub, recopier les fichiers (sans les tests), refaire ce fichier, relancer v2/tests/tout.sh.",
+ "bibliotheques": [
+  {
+   "nom": "python-ecdsa",
+   "version": "0.19.2",
+   "licence": "MIT",
+   "projet": "https://github.com/tlsfuzzer/python-ecdsa",
+   "source": "https://files.pythonhosted.org/packages/py2.py3/e/ecdsa/ecdsa-0.19.2-py2.py3-none-any.whl",
+   "sha256_roue": "840f5dc5e375c68f36c1a7a5b9caad28f95daa65185c9253c0c08dd952bb7399",
+   "publiee": "2026-03-26",
+   "controle": "SHA-256 de la roue = celui publié par PyPI ; fichiers identiques au tag GitHub python-ecdsa-0.19.2 sauf _version.py (généré à la fabrication de la roue) ; _rwlock.py et test_*.py de la roue non copiés (inutilisés).",
+   "dependances": [
+    "six (copié ici)",
+    "gmpy2 facultatif, absent : calcul en Python pur"
+   ],
+   "vulnerabilites": "CVE-2024-23342 (Minerva : fuite par le temps de calcul lors d'une SIGNATURE ECDSA P-256) : sans objet, l'appareil ne fait que vérifier des signatures Ed25519 et ne détient aucun secret. Aucune autre vulnérabilité connue (base OSV, 02/12/2026).",
+   "fichiers": {
+    "ecdsa/LICENSE": "3eca9845773d2e5b8cc9d8c119d345f00a4806e4bd660d4a3d6cdf9c0e9d8bb2",
+    "ecdsa/__init__.py": "c11527537834d4c33e98b35e9a7a2ffbff01f350e56d2aeaa05b4e3b86d9cd04",
+    "ecdsa/_compat.py": "e443fbdf90e599a49bf12964e0132787d67b32f6294e7192dd2fc30661c44f0a",
+    "ecdsa/_sha3.py": "0c9b3b40b99d910314df9965c83f0741e01736f7f9b0c72e8ceea815d49c22a2",
+    "ecdsa/_version.py": "962c1abd47b5b85ec4a478d421db3bbc2f006f322e8f711a1d3651d9c01206c0",
+    "ecdsa/curves.py": "11c3c4d16445923a4f3197d5334fa1450eb709d5b918a4e40d1a4af953b2d59a",
+    "ecdsa/der.py": "93efbb567ec291b8c257f15320dec71a28d85e40e86644a8fb0d2f94856c6306",
+    "ecdsa/ecdh.py": "4e28ab6b0b79c5e8150eb63d792f804efbdf9932339d4cafe5fcb693b567cd39",
+    "ecdsa/ecdsa.py": "f36102caf7b7eab2f8ff2f1993c8cf07e5326faecfa71e8261da887859e2bfbc",
+    "ecdsa/eddsa.py": "233b06ce818079f72862317b0d58c5917e5926a88ad8b4ce98031eeb0c9fe145",
+    "ecdsa/ellipticcurve.py": "3a1a3126c249ffb0e9e5ed7401b943fee8bd528d96c68cd16f2dfb831a9cb8e9",
+    "ecdsa/errors.py": "6f89a19e622946711d1f36de72d1c003917b3bd32d49a23e7d8a1cd77fef0714",
+    "ecdsa/keys.py": "164a6e6cbf4c1827e4089e9a56f5797346ef7b866e06d5373f57514414ed8749",
+    "ecdsa/numbertheory.py": "01ddbe99515a3b2b4ca26042fbb7747096a8e2da6454b878c7bbf2aa3ef71ba0",
+    "ecdsa/rfc6979.py": "cf0ce8df796c64903daf67527fb1c296223fc886f0e5c274124f6d2dd4513b8d",
+    "ecdsa/ssh.py": "dfad0963475b61e65aab1f64fce8651f33d96194f0e54079c6d2b65cb06a6f43",
+    "ecdsa/util.py": "522c571fa3d1f69a0cad6409f77acaa54495647c4fd4098bc2592b908dc55851"
+   }
+  },
+  {
+   "nom": "six",
+   "version": "1.17.0",
+   "licence": "MIT",
+   "projet": "https://github.com/benjaminp/six",
+   "source": "https://files.pythonhosted.org/packages/py2.py3/s/six/six-1.17.0-py2.py3-none-any.whl",
+   "sha256_roue": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+   "controle": "SHA-256 de la roue = celui publié par PyPI ; six.py identique au tag GitHub 1.17.0.",
+   "vulnerabilites": "Aucune connue (base OSV, 02/12/2026).",
+   "fichiers": {
+    "LICENSE-six": "4375ba20e2b9c6c4e7cad2940a628fd90e95cc3d50ee92aae755715d8ba1fbd0",
+    "six.py": "c51c91f703d3d4b3696c923cb5fec213e05e75d9215393befac7f2fa6a3904df"
+   }
+  }
+ ]
+}

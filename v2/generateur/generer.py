@@ -2,11 +2,14 @@
 # -*- coding: utf-8 -*-
 """Générateur des packs d'interface de la 2.0 (Allégée, Standard, Full) à partir de definition.py et du socle.
 
-    python3 v2/generateur/generer.py            fabrique v2/packs/af3-<formule>.zip (les trois)
+    python3 v2/generateur/generer.py            fabrique v2/packs/af3-<formule>-<VERSION_PACK>.zip (les trois)
     python3 v2/generateur/generer.py --verifier  refabrique en mémoire et compare aux packs présents (identiques ?)
 
 Déterministe : à définition et socle identiques, octets identiques (ordre trié, dates figées, JSON stable).
 Chaque pack est contrôlé avant d'être écrit (controler) ; une erreur arrête tout, aucun pack partiel n'est écrit.
+Un pack publié ne change plus jamais : toute modification de la définition demande une nouvelle VERSION_PACK
+(--verifier le signale). Les anciennes versions restent à côté (v2/distribution/generer_depot.py en garde un nombre
+limité) ; les métadonnées signées désignent la version à installer (v2/distribution/publier.py).
 """
 import hashlib
 import io
@@ -163,24 +166,31 @@ def controler_socle():
                 raise PackInvalide('socle/%s : contient %r' % (nom, interdit))
 
 
+def nom_pack(formule, version=VERSION_PACK):
+    return 'af3-%s-%s.zip' % (formule, version)
+
+
 def principal(arguments):
     controler_socle()
     packs = {f: fabriquer(f) for f in D.FORMULES}   # tout est contrôlé avant d'écrire quoi que ce soit
     if '--verifier' in arguments:
         differents = []
         for formule, octets in packs.items():
-            chemin = os.path.join(SORTIE, 'af3-%s.zip' % formule)
+            chemin = os.path.join(SORTIE, nom_pack(formule))
             if not os.path.isfile(chemin) or open(chemin, 'rb').read() != octets:
                 differents.append(formule)
         print('packs à jour' if not differents else 'packs différents de la définition : %s' % ', '.join(differents))
         return 1 if differents else 0
     os.makedirs(SORTIE, exist_ok=True)
     for formule, octets in packs.items():
-        chemin = os.path.join(SORTIE, 'af3-%s.zip' % formule)
+        chemin = os.path.join(SORTIE, nom_pack(formule))
+        if os.path.isfile(chemin) and open(chemin, 'rb').read() != octets and '--remplacer' not in arguments:
+            raise PackInvalide('%s existe déjà avec un autre contenu : un pack publié ne change jamais, monter '
+                               'VERSION_PACK (ou --remplacer pour un pack jamais publié)' % os.path.basename(chemin))
         with open(chemin + '.tmp', 'wb') as sortie:
             sortie.write(octets)
         os.replace(chemin + '.tmp', chemin)
-        print('af3-%s.zip  %6d octets  sha256 %s' % (formule, len(octets), hashlib.sha256(octets).hexdigest()))
+        print('%s  %6d octets  sha256 %s' % (nom_pack(formule), len(octets), hashlib.sha256(octets).hexdigest()))
     return 0
 
 
