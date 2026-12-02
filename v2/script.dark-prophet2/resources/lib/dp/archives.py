@@ -4,6 +4,7 @@ doublons (casse et accents compris), contenu lisible, manifeste et empreintes.""
 import hashlib
 import json
 import os
+import re
 import stat
 import unicodedata
 import zipfile
@@ -163,8 +164,12 @@ def verifier_manifeste(archive, contenu, formule, version_script):
     minimum = version(manifeste.get('script_min'))
     if minimum is None:
         return 'version minimale du script illisible'
-    if version_script is not None and version(version_script) < minimum:
-        return 'pack prévu pour une version plus récente du script (%s)' % manifeste.get('script_min')
+    if version_script is not None:
+        actuelle = version(re.split(r'[^0-9.]', str(version_script))[0].strip('.'))   # « 2.0.1~beta1 » -> 2.0.1
+        if actuelle is None:
+            return 'version du script illisible (%s)' % version_script
+        if actuelle < minimum:
+            return 'pack prévu pour une version plus récente du script (%s)' % manifeste.get('script_min')
     empreintes = manifeste.get('fichiers')
     if not isinstance(empreintes, dict):
         return 'liste des fichiers absente du manifeste'

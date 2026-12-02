@@ -49,19 +49,26 @@ def installer():
     reglages.noter_etat_avant()
     if not extensions.installer_tout(formule.extensions):
         return
-    extensions.activer(formules.a_desactiver(formule), False)
-    reglages.franciser()
-    reglages.regler_confort()
-    reglages.relier_alkoflix()
-    reglages.relier_vstream(C.VSTREAM in formule.propres)
+    # Le pack d'abord : tant qu'il n'est pas là et vérifié, rien d'autre ne change (réglages, extensions éteintes…).
     archive = archives.telecharger_pack(formule.pack, formule.cle, version_script())
     if archive is None:
         kodi.dialog().ok(C.TITRE, "Les extensions sont installées, mais la configuration de l'interface n'a pas pu être "
                                   "téléchargée ou vérifiée : rien d'autre n'a été modifié. Relance plus tard.")
         return
     fond = interface.choisir_fond(redemander=actuelle is None)
-    actif = packs.appliquer_ici(archive, formule, version_script(), apres=(lambda: interface.poser_fond(fond)) if fond else None)
-    formules.retenir(formule)
+    extensions.activer(formules.a_desactiver(formule), False)
+    reglages.franciser()
+    reglages.regler_confort()
+    reglages.relier_alkoflix()
+    reglages.relier_vstream(C.VSTREAM in formule.propres)
+    formules.viser(formule)   # confirmée par la reprise si la mise en place est interrompue
+    try:
+        actif = packs.appliquer_ici(archive, formule, version_script(), apres=(lambda: interface.poser_fond(fond)) if fond else None)
+    except Exception:
+        if not transactions.transaction_en_attente(C.ADDON_DATA):
+            formules.conclure(reussie=False)   # rien à terminer plus tard : la visée n'a plus de sens
+        raise
+    formules.conclure(reussie=True)
     stockage.nettoyer_paquets_installes()
     if not actif:
         kodi.dialog().ok(C.TITRE, "Réglages copiés, mais l'habillage n'a pas pu être activé.[CR]"

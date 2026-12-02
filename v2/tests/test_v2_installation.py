@@ -59,6 +59,11 @@ class Manifeste(unittest.TestCase):
             with self.subTest(cas=nom):
                 self.assertIsNotNone(self.verifier(archive))
 
+    def test_version_du_script_avec_suffixe(self):
+        self.assertIsNone(d.verifier_pack(zipper(BON), 'standard', '2.0.1~beta1'))
+        self.assertIsNotNone(d.verifier_pack(zipper(BON, script_min='2.1.0'), 'standard', '2.0.1~beta1'))
+        self.assertIn('illisible', d.verifier_pack(zipper(BON), 'standard', 'dev'))
+
     def test_formule_et_version_non_verifiees_si_non_demandees(self):
         self.assertIsNone(d.verifier_pack(zipper(BON, formule='full')))
 
@@ -165,6 +170,50 @@ class Parcours(unittest.TestCase):
         eteints = {p['addonid'] for m, p in self.rpc if m == 'Addons.SetAddonEnabled' and p['enabled'] is False}
         self.assertEqual(eteints, set(d.PROPRES_FULL))
         self.assertEqual(d.retenue().cle, 'standard')
+
+    def test_full_vers_standard_sans_pack_rien_n_est_eteint(self):
+        self.choix = 2
+        d.installer()
+        self.rpc[:], self.journal[:] = [], []
+        self.choix = 1
+        d.telecharger_pack = lambda *a: None
+        d.installer()
+        self.assertFalse(any(m == 'Addons.SetAddonEnabled' for m, p in self.rpc))
+        self.assertNotIn(('vstream', False), self.journal)
+        self.assertEqual([j for j in self.journal if j not in ('noter_etat_avant',) and j[0] != 'installer'], [])
+        self.assertEqual(d.retenue().cle, 'full')
+
+    def test_bascule_interrompue_puis_reprise_note_la_nouvelle_formule(self):
+        d.retenir(d.FORMULES['allegee'])
+        racine = tempfile.mkdtemp(dir=SANDBOX)
+        vrai_racine = d.ADDON_DATA
+        d.ADDON_DATA = racine
+
+        def coupure(archive, formule, version, apres=None):
+            t = d.dossier_transaction(racine)   # bascule notée puis coupure : transaction en attente
+            os.makedirs(t)
+            d.noter_etape(t, 'terminee')
+            raise d.PackNonApplique('La mise en place des réglages a été interrompue.')
+        d.appliquer_ici = coupure
+        try:
+            with self.assertRaises(d.PackNonApplique):
+                d.installer()                                # vers la Standard
+            self.assertEqual(d.retenue().cle, 'allegee')     # pas encore : la bascule n'est pas finie
+            xbmc_habillage, sys.modules['xbmc'].habillage = sys.modules['xbmc'].habillage, 'skin.estuary'
+            d.reprendre_au_demarrage()                       # Kodi redémarre : le service termine la bascule
+            sys.modules['xbmc'].habillage = xbmc_habillage
+            self.assertEqual(d.retenue().cle, 'standard')
+            self.assertFalse(os.path.exists(d.FICHIER_FORMULE + '.visee'))
+        finally:
+            d.ADDON_DATA = vrai_racine
+
+    def test_echec_avant_bascule_oublie_la_visee(self):
+        d.retenir(d.FORMULES['allegee'])
+        d.appliquer_ici = lambda *a, **k: (_ for _ in ()).throw(d.PackNonApplique('préparation impossible'))
+        with self.assertRaises(d.PackNonApplique):
+            d.installer()
+        self.assertEqual(d.retenue().cle, 'allegee')
+        self.assertFalse(os.path.exists(d.FICHIER_FORMULE + '.visee'))
 
     def test_annulation_au_choix_de_la_formule(self):
         self.choix = -1

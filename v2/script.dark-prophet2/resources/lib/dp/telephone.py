@@ -29,6 +29,7 @@ DUREE_MAX = 600
 ESSAIS_MAX = 5
 CORPS_MAX = 16 * 1024
 DELAI_CONNEXION = 10
+DUREE_CONNEXION = 30      # durée totale d'une connexion, quoi qu'elle envoie
 CONNEXIONS_MAX = 4
 TAILLE_CLAIRE = 4096       # saisie complétée à cette taille : la longueur des mots de passe ne se devine pas
 CHAMP_MAX = 200
@@ -89,7 +90,7 @@ class Session(object):
             nonce, chiffre, signe = deb64(message['n']), deb64(message['c']), deb64(message['t'])
             if len(nonce) != 16 or len(chiffre) != TAILLE_CLAIRE or len(signe) != 32:
                 raise ValueError('tailles')
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             self.refuser('message illisible')
         kc, ks = deriver(self.cle)
         attendu = hmac.new(ks, b'v1|' + self.jeton.encode('ascii') + b'|' + nonce + chiffre, hashlib.sha256).digest()
@@ -108,7 +109,7 @@ class Session(object):
             champs = json.loads(clair.decode('utf-8').rstrip(' '))
             if not isinstance(champs, dict) or any(not isinstance(v, str) or len(v) > CHAMP_MAX for v in champs.values()):
                 raise ValueError
-        except ValueError:
+        except (ValueError, RecursionError):
             self.refuser('contenu illisible')
         return champs
 
@@ -124,7 +125,8 @@ class Session(object):
 
 
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>%(titre)s</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,"><title>%(titre)s</title>
 <style>body{font:17px/1.4 system-ui,sans-serif;margin:0;padding:20px;background:#14131c;color:#f0eef8}
 h1{font-size:22px;margin:0 0 6px}p{color:#aaa6bd;margin:0 0 18px}fieldset{border:1px solid #33304a;border-radius:10px;margin:0 0 14px;padding:12px}
 legend{font-weight:700;padding:0 6px}label{display:block;font-size:14px;color:#aaa6bd;margin-top:8px}
@@ -141,18 +143,21 @@ button{width:100%%;font:inherit;font-weight:700;padding:14px;border:0;border-rad
   if (!cle || !window.crypto || !crypto.getRandomValues || !window.TextEncoder || !window.fetch) {
     dire('Adresse incomplète ou navigateur trop ancien : scanne de nouveau le code affiché par Kodi.', false); f.style.display = 'none'; return;
   }
+  var bouton = f.querySelector('button');
   f.addEventListener('submit', function (e) {
     e.preventDefault();
+    if (bouton.disabled) return;
+    bouton.disabled = true;
     var champs = {}, entrees = f.querySelectorAll('input');
     for (var i = 0; i < entrees.length; i++) champs[entrees[i].name] = entrees[i].value;
     var nonce = new Uint8Array(16); crypto.getRandomValues(nonce);
     var message;
     try { message = DP.chiffrer(cle, %(jeton)s, JSON.stringify(champs), %(taille)d, nonce); }
-    catch (x) { dire('Saisie trop longue.', false); return; }
+    catch (x) { dire('Saisie trop longue.', false); bouton.disabled = false; return; }
     fetch(location.pathname, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(message)})
       .then(function (r) { return r.json(); })
-      .then(function (r) { dire(r.message, r.ok); if (r.ok) f.style.display = 'none'; })
-      .catch(function () { dire("Kodi ne répond plus : la page de saisie est peut-être fermée.", false); });
+      .then(function (r) { dire(r.message, r.ok); if (r.ok) f.style.display = 'none'; else bouton.disabled = false; })
+      .catch(function () { dire("Kodi ne répond plus : la page de saisie est peut-être fermée.", false); bouton.disabled = false; });
   });
 })();</script></body></html>"""
 
@@ -174,6 +179,8 @@ def page(session, titre, consigne, comptes):
 def fabriquer_serveur(session, contenu_page, adresse_ecoute):
     """Serveur HTTP de la session, pas encore démarré. None si aucun port n'est libre."""
     places = threading.BoundedSemaphore(CONNEXIONS_MAX)
+    # Demandes automatiques du navigateur (icônes) : jamais comptées comme essais.
+    automatiques = ('favicon.ico', 'apple-touch-icon.png', 'apple-touch-icon-precomposed.png')
 
     class Page(BaseHTTPRequestHandler):
         timeout = DELAI_CONNEXION   # lecture bornée : une connexion muette est coupée
@@ -192,6 +199,26 @@ def fabriquer_serveur(session, contenu_page, adresse_ecoute):
             self.end_headers()
             self.wfile.write(corps)
 
+        def setup(self):
+            BaseHTTPRequestHandler.setup(self)
+            # Une connexion qui envoie un octet de temps en temps ne garde pas sa place plus de DUREE_CONNEXION.
+            self.minuteur = threading.Timer(DUREE_CONNEXION, self.couper)
+            self.minuteur.daemon = True
+            self.minuteur.start()
+
+        def couper(self):
+            try:
+                self.connection.shutdown(2)
+            except OSError:
+                pass
+
+        def finish(self):
+            self.minuteur.cancel()
+            try:
+                BaseHTTPRequestHandler.finish(self)
+            except OSError:
+                pass
+
         def handle_one_request(self):
             if not places.acquire(blocking=False):
                 self.close_connection = True
@@ -202,8 +229,12 @@ def fabriquer_serveur(session, contenu_page, adresse_ecoute):
                 places.release()
 
         def autorise(self):
-            if self.path.split('?')[0].strip('/') == session.jeton and not session.fin.is_set():
+            chemin = self.path.split('?')[0].strip('/')
+            if chemin == session.jeton and not session.fin.is_set():
                 return True
+            if chemin in automatiques:
+                self.send_error(404)
+                return False
             try:
                 session.refuser('adresse inconnue')
             except Refus:
@@ -286,16 +317,17 @@ def saisir(titre, consigne, geste, comptes, enregistrer):
         return
     adresse = 'http://%s:%d/%s#%s' % (ip, serveur.server_address[1], session.jeton, b64(session.cle))
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
-    os.makedirs(C.NOS_DONNEES, exist_ok=True)
     fond, qr = os.path.join(C.NOS_DONNEES, 'fond-saisie.png'), os.path.join(C.NOS_DONNEES, 'qr.png')
     try:
+        os.makedirs(C.NOS_DONNEES, exist_ok=True)
         with open(fond, 'wb') as sortie:
             sortie.write(png([b'\x12' * 4] * 4))
 
         class Fenetre(xbmcgui.WindowDialog):
             def onAction(self, action):
-                session.fin.set()
-                self.close()
+                if action.getId() in (10, 92):   # Précédent, Retour : seuls gestes qui ferment la saisie
+                    session.fin.set()
+                    self.close()
 
         fenetre = Fenetre()
         fenetre.addControl(xbmcgui.ControlImage(0, 0, 1280, 720, fond))

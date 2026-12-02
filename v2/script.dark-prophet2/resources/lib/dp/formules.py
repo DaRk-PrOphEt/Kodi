@@ -39,6 +39,30 @@ def retenir(formule):
     os.replace(provisoire, C.FICHIER_FORMULE)
 
 
+def viser(formule):
+    """Formule dont le pack est en train d'être mis en place : si la bascule est interrompue, la reprise (au
+    lancement ou au démarrage) la note comme installée une fois la bascule terminée."""
+    os.makedirs(os.path.dirname(C.FICHIER_FORMULE), exist_ok=True)
+    with open(C.FICHIER_FORMULE + '.visee', 'w') as sortie:
+        sortie.write(formule.cle)
+
+
+def conclure(reussie):
+    """Fin de mise en place : la formule visée devient la formule installée (réussie) ou est oubliée."""
+    visee = C.FICHIER_FORMULE + '.visee'
+    try:
+        with open(visee) as source:
+            cle = source.read().strip()
+    except OSError:
+        return
+    if reussie and cle in FORMULES:
+        retenir(FORMULES[cle])
+    try:
+        os.remove(visee)
+    except OSError:
+        pass
+
+
 def a_desactiver(formule):
     """Composants d'une autre formule à éteindre quand on passe à celle-ci (de la Full à la Standard…)."""
     return tuple(a for a in PROPRES_FULL if a not in formule.propres)

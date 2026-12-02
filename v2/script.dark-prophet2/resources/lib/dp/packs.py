@@ -10,6 +10,7 @@ import xbmc
 
 from dp import archives
 from dp import constantes as C
+from dp import formules
 from dp import kodi
 from dp import sauvegardes
 from dp import transactions
@@ -78,6 +79,7 @@ def reprendre_au_lancement():
     try:
         with verrou.verrou(C.ADDON_DATA):
             resultat = transactions.reprendre(C.ADDON_DATA)
+        formules.conclure(reussie=resultat == 'terminee')
         if resultat == 'terminee':
             kodi.dialog().ok(C.TITRE, "Une mise en place de l'interface avait été interrompue : elle est maintenant terminée.")
         elif resultat == 'annulee':
@@ -102,6 +104,7 @@ def reprendre_au_demarrage():
         return
     try:
         with verrou.verrou(C.ADDON_DATA):
-            transactions.reprendre(C.ADDON_DATA)
+            resultat = transactions.reprendre(C.ADDON_DATA)
+        formules.conclure(reussie=resultat == 'terminee')
     except (OSError, transactions.PackNonApplique) as erreur:
         kodi.log('reprise impossible ou reportée : %s' % erreur)

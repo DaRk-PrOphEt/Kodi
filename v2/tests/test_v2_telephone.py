@@ -94,6 +94,11 @@ class Chiffrement(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
+    def test_icone_vide_et_bouton_protege(self):
+        html = T.page(T.Session(None), 'T', 'C', []).decode()
+        self.assertIn('rel="icon" href="data:,"', html)
+        self.assertIn('bouton.disabled = true', html)
+
     def test_aucun_identifiant_enregistre_dans_la_page(self):
         s = T.Session(lambda c: (True, ''))
         html = T.page(s, 'Titre', 'Consigne', [('TF1+', 'tf1plus', True), ('M6+', '6play', False)]).decode()
@@ -145,6 +150,20 @@ class Serveur(unittest.TestCase):
             self.assertEqual(self.requete('devine')[0], 404)
         self.assertTrue(self.s.fin.is_set())
         self.assertEqual(self.requete(self.s.jeton)[0], 404)   # même la bonne adresse ne répond plus
+
+    def test_icones_du_navigateur_jamais_comptees(self):
+        for _ in range(3 * T.ESSAIS_MAX):
+            self.assertEqual(self.requete('favicon.ico')[0], 404)
+            self.requete('apple-touch-icon.png')
+        self.assertFalse(self.s.fin.is_set())
+        self.assertEqual(self.requete(self.s.jeton)[0], 200)
+
+    def test_json_imbrique_refuse_et_compte(self):
+        code, reponse = self.requete(self.s.jeton, b'[' * 15000 + b']' * 15000)
+        self.assertEqual(code, 413)   # plus gros que CORPS_MAX
+        code, reponse = self.requete(self.s.jeton, b'[' * 8000 + b']' * 8000)
+        self.assertEqual((code, json.loads(reponse)['ok']), (200, False))
+        self.assertEqual(self.s.refus, 1)
 
     def test_requete_trop_grosse_refusee(self):
         code, _ = self.requete(self.s.jeton, b'x' * (T.CORPS_MAX + 1))

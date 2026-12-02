@@ -129,6 +129,15 @@ class Surveillance(unittest.TestCase):
         self.m.avancer(60, self.s)
         self.assertEqual(self.m.actions, [])
 
+    def test_relecture_illisible_puis_lisible_sans_nouveau_changement_de_date(self):
+        self.m.avancer(120, self.s)
+        self.m.dates, self.m.contenu = [2, 1, 1], None    # favori ajouté pendant qu'alkoFlix écrit encore
+        self.m.avancer(20, self.s)
+        self.assertEqual(self.m.actions, [])
+        self.m.contenu = 'B'                               # base de nouveau lisible ; les dates ne bougent plus
+        self.m.avancer(20, self.s)
+        self.assertEqual(len(self.m.actions), 1)
+
     def test_redemarrage_du_service_sans_changement_rien(self):
         self.m.avancer(120, self.s)
         self.m.dates, self.m.contenu = [2, 1, 1], 'B'
@@ -141,10 +150,21 @@ class Surveillance(unittest.TestCase):
 
 class Formules(unittest.TestCase):
     def test_allegee_aucune_surveillance(self):
-        cree = []
-        xbmc.Monitor = type('M', (), {'waitForAbort': lambda self, s=0: cree.append('boucle') or True})
-        L.surveiller(lambda: d.FORMULES['allegee'])
-        self.assertEqual(cree, [])
+        attentes, vrai = [], L.Surveillance
+        L.Surveillance = lambda **k: self.fail('surveillance créée en Allégée')
+        try:
+            xbmc.Monitor = type('M', (), {'waitForAbort': lambda self, s=0: attentes.append(s) or len(attentes) > 3})
+            L.surveiller(lambda: d.FORMULES['allegee'])
+        finally:
+            L.Surveillance = vrai
+        self.assertEqual(attentes, [L.ATTENTE_FORMULE] * 4)   # simple relecture de la formule, rien d'autre
+
+    def test_passage_standard_allegee_sans_redemarrer(self):
+        formules, attentes = iter(['standard'] + ['allegee'] * 5), []   # relue au 1er tour puis toutes les 30 s
+        xbmc.Monitor = type('M', (), {'waitForAbort': lambda self, s=0: attentes.append(s) or len(attentes) >= 9})
+        L.surveiller(lambda: d.FORMULES[next(formules)])
+        self.assertEqual(attentes[:6], [L.PAS] * 6)                # Standard : surveillance active
+        self.assertEqual(attentes[6:], [L.ATTENTE_FORMULE] * 3)    # Allégée : arrêtée, seule la formule est relue
 
     def test_standard_et_full_surveillent(self):
         for cle in ('standard', 'full'):
@@ -218,6 +238,21 @@ class EmpreinteReelle(unittest.TestCase):
         with open(L.FAVORIS_CATCHUP, 'w') as f:
             json.dump({'a': 1}, f)
         self.assertNotEqual(apres, L.empreinte())
+
+    def test_table_absente_vaut_contenu_vide(self):
+        c = sqlite3.connect(L.LECTURES)
+        c.execute('DROP TABLE progress')
+        c.commit(); c.close()
+        self.assertIsNotNone(L.empreinte())   # alkoFlix ne crée certaines tables qu'au premier usage
+
+    def test_chemin_avec_caracteres_speciaux(self):
+        dossier = os.path.join(self.dossier, 'a #b?c%d')
+        os.makedirs(dossier)
+        nouveau = os.path.join(dossier, 'favourites.db')
+        shutil.copy(L.FAVORIS, nouveau)
+        L.FAVORIS = nouveau
+        L.REQUETES = ((nouveau, L.REQUETES[0][1]),) + L.REQUETES[1:]
+        self.assertIsNotNone(L.empreinte())
 
     def test_base_verrouillee_en_ecriture_illisible_sans_bloquer(self):
         bloqueur = sqlite3.connect(L.FAVORIS, timeout=0)

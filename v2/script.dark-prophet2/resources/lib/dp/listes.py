@@ -16,6 +16,7 @@ import json
 import os
 import sqlite3
 import time
+from urllib.request import pathname2url
 
 from dp import constantes as C
 from dp import kodi
@@ -60,9 +61,14 @@ def empreinte():
             continue
         connexion = None
         try:
-            connexion = sqlite3.connect('file:%s?mode=ro' % base, uri=True, timeout=0.5)
+            connexion = sqlite3.connect('file:%s?mode=ro' % pathname2url(base), uri=True, timeout=0.5)
             for ligne in connexion.execute(requete):
                 somme.update(json.dumps(ligne, default=str).encode('utf-8'))
+        except sqlite3.OperationalError as erreur:
+            if 'no such table' not in str(erreur):
+                kodi.debug('listes : %s illisible pour l\'instant (%s)' % (os.path.basename(base), erreur))
+                return None
+            somme.update(b'table absente')   # alkoFlix ne la crée qu'au premier usage : contenu vide
         except sqlite3.Error as erreur:
             kodi.debug('listes : %s illisible pour l\'instant (%s)' % (os.path.basename(base), erreur))
             return None
@@ -127,10 +133,12 @@ class Surveillance(object):
             if self.signal is not None:
                 self.signal = maintenant - CALME   # relecture immédiate : un favori ajouté au démarrage n'est pas perdu
         if self.signal is not None and maintenant - self.signal >= CALME:
-            self.signal = None
             nouvelle = self.lire_empreinte()
-            if nouvelle is None or nouvelle == self.reference:
-                return   # illisible pour l'instant, ou dates changées sans changement de contenu
+            if nouvelle is None:
+                return   # illisible pour l'instant (écriture en cours) : le signal reste, on relit à l'étape suivante
+            self.signal = None
+            if nouvelle == self.reference:
+                return   # dates changées sans changement de contenu
             self.reference, self.en_attente = nouvelle, True
         if self.en_attente and self.autorise(maintenant):
             self.en_attente = False
@@ -144,20 +152,24 @@ ATTENTE_FORMULE = 30
 
 
 def surveiller(lire_formule):
-    """Boucle du service. Kodi neuf : attend qu'une formule soit installée (relue toutes les ATTENTE_FORMULE s).
-    Ne fait rien pour une formule sans rangées dynamiques (Allégée). Aucune question à l'interface ici
-    (getCondVisibility…) : le lecteur se demande sans passer par elle."""
+    """Boucle du service. La formule est relue toutes les ATTENTE_FORMULE s : Kodi neuf (installation en cours),
+    passage de l'Allégée à la Standard ou l'inverse, sans redémarrer Kodi. Rien n'est surveillé ni rafraîchi
+    tant que la formule n'a pas de rangées dynamiques. Aucune question à l'interface ici (getCondVisibility…)."""
     import xbmc
-    moniteur = xbmc.Monitor()
-    formule = lire_formule()
-    while formule is None:
-        if moniteur.waitForAbort(ATTENTE_FORMULE):
+    moniteur, lecteur = xbmc.Monitor(), xbmc.Player()
+    surveillance, tours = None, 0
+    while True:
+        # Sans surveillance, chaque tour dure ATTENTE_FORMULE ; avec, PAS : relecture toutes les ATTENTE_FORMULE s.
+        if surveillance is None or tours % (ATTENTE_FORMULE // PAS) == 0:
+            formule = lire_formule()
+            actif = formule is not None and formule.rangees_dynamiques
+            if actif and surveillance is None:
+                surveillance = Surveillance(en_lecture=lecteur.isPlaying)
+            elif not actif and surveillance is not None:
+                kodi.log('listes : formule sans rangées dynamiques, surveillance arrêtée')
+                surveillance = None
+        if surveillance is not None:
+            surveillance.etape()
+        tours += 1
+        if moniteur.waitForAbort(PAS if surveillance is not None else ATTENTE_FORMULE):
             return
-        formule = lire_formule()
-    if not formule.rangees_dynamiques:
-        kodi.log('listes : pas de rangées dynamiques dans cette formule, aucune surveillance')
-        return
-    lecteur = xbmc.Player()
-    surveillance = Surveillance(en_lecture=lecteur.isPlaying)
-    while not moniteur.waitForAbort(PAS):
-        surveillance.etape()
