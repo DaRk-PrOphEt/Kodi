@@ -79,11 +79,12 @@ class Interface(unittest.TestCase):
         s, f = self.c['standard'], self.c['full']
         self.assertEqual({n for n in s if n != 'manifeste.json'}, {n for n in f if n != 'manifeste.json'})
         for nom in s:
-            if nom in ('manifeste.json', NOEUDS + '1109submenu.json', G.MARQUEUR):
+            if nom in ('manifeste.json', NOEUDS + '1109submenu.json', NOEUDS + '1109tuilessubmenu.json', G.MARQUEUR):
                 continue
             self.assertEqual(s[nom], f[nom], nom)   # aucune rangée en plus, même présentation
-        ajout = noeud(f, '1109submenu')[len(noeud(s, '1109submenu')):]
-        self.assertEqual([e['label'] for e in ajout], ['vStream', 'Rechercher dans vStream'])
+        for menu in ('1109submenu', '1109tuilessubmenu'):
+            ajout = noeud(f, menu)[len(noeud(s, menu)):]
+            self.assertEqual([e['label'] for e in ajout], ['vStream', 'Rechercher dans vStream'])
 
     def test_aucun_composant_full_ailleurs(self):
         for f in ('allegee', 'standard'):
@@ -96,7 +97,7 @@ class Interface(unittest.TestCase):
             labels = [e['label'] for e in noeud(self.c[f], '1104submenu')]
             self.assertNotIn('RMC BFM Play', labels)
             self.assertEqual([r['path'] for r in noeud(self.c[f], '1104widgets')],
-                             ['plugin://script.skinvariables/?info=get_shortcuts_node&menu=1104submenu&skin=skin.arctic.fuse.3'])
+                             ['plugin://script.skinvariables/?info=get_shortcuts_node&menu=1104tuilessubmenu&skin=skin.arctic.fuse.3'])
 
     def test_rangees_de_reprise_marquees_pour_le_rafraichissement_cible(self):
         for f in ('standard', 'full'):
@@ -113,6 +114,18 @@ class Interface(unittest.TestCase):
                 for interdit in (b'api_key', b'alkodicons', b'script.dark-prophet,', b'script.dark-prophet)', b'LoadProfile', b'Profil'):
                     self.assertNotIn(interdit, octets, (f, nom))
 
+
+    def test_icones_tuiles_et_menu_lateral(self):
+        for f in D.FORMULES:
+            for nom, octets in self.c[f].items():
+                if nom.endswith('tuilessubmenu.json'):
+                    self.assertTrue(all(e['icon'].startswith('Default') for e in json.loads(octets)), nom)
+                elif nom.endswith('submenu.json'):
+                    self.assertTrue(all(e['icon'].startswith('special://skin/extras/icons/') for e in json.loads(octets)), nom)
+            # mêmes entrées, dans le même ordre, dans le menu latéral et dans la rangée
+            lateral = noeud(self.c[f], '1101submenu')
+            tuiles = noeud(self.c[f], '1101tuilessubmenu')
+            self.assertEqual([(e['label'], e['path']) for e in lateral], [(e['label'], e['path']) for e in tuiles])
 
     def test_marqueur_de_formule(self):
         for f in D.FORMULES:

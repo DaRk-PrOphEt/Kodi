@@ -78,10 +78,18 @@ def fichiers(formule):
     noeud('hubs', rubriques())
     noeud('powermenu', D.OPTIONS)
     noeud('searchwidgets', D.RECHERCHE)
+    rangees = D.rangees(formule)
+    en_tuiles = {m for r in rangees.values() for m in re.findall(r'menu=(\w+)tuilessubmenu&', ''.join(x['path'] for x in r))}
     for menu, entrees in sorted(D.sous_menus(formule).items()):
-        noeud(menu + 'submenu', entrees)
-    for page, rangees in sorted(D.rangees(formule).items()):
-        noeud(page + 'widgets', rangees)
+        inconnues = [e['icon'] for e in entrees if e['icon'] not in D.TUILES]
+        if inconnues:
+            raise PackInvalide('sous-menu %s : icônes inconnues %r' % (menu, inconnues))
+        if menu in D.MENUS_LATERAUX:
+            noeud(menu + 'submenu', D.en_liste(entrees))
+        if menu in en_tuiles:
+            noeud(menu + 'tuilessubmenu', entrees)
+    for page, r in sorted(rangees.items()):
+        noeud(page + 'widgets', r)
     # Marqueur : posé par la même transaction que l'interface, il dit au script quelle formule est réellement en place.
     sortie[MARQUEUR] = json_stable({'formule': formule, 'version_pack': VERSION_PACK})
     return sortie
@@ -111,10 +119,12 @@ def controler(formule, contenu):
             continue
         for e in json.loads(octets):
             icone = e.get('icon', '')
-            # Sous-menus (affichés aussi en rangée de tuiles) : seulement les icônes « Default… », lisibles au focus.
-            if chemin.endswith('submenu.json') and icone not in D.ICONES_KODI.values():
+            # Menus en tuiles : seulement les icônes « Default… », lisibles sur la tuile blanche de l'élément choisi.
+            if chemin.endswith('tuilessubmenu.json') and icone not in D.TUILES:
                 raise PackInvalide('%s : icône illisible au focus ou inconnue %r' % (chemin, icone))
-            if not (icone.startswith('special://skin/extras/icons/') or icone in D.ICONES_KODI.values()):
+            elif chemin.endswith('submenu.json') and not chemin.endswith('tuilessubmenu.json') and not icone.startswith('special://skin/extras/icons/'):
+                raise PackInvalide('%s : icône trop grande dans le menu latéral %r' % (chemin, icone))
+            if not (icone.startswith('special://skin/extras/icons/') or icone in D.TUILES):
                 raise PackInvalide('%s : icône inattendue %r' % (chemin, icone))
             renvoi = re.search(r'get_shortcuts_node&menu=([\w]+)&', e.get('path', ''))
             if renvoi and renvoi.group(1) not in menus:

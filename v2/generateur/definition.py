@@ -17,20 +17,31 @@ FORMULES = ('allegee', 'standard', 'full')
 # Rangées dont le contenu dépend des favoris et des lectures : rechargées seules par le service (dp.listes).
 RELOAD = '&reload=$INFO[Window(Home).Property(DarkProphet.Listes)]'
 
-# Icônes des sous-menus : celles d'Arctic Fuse 3 nommées « Default… » (dossier media de l'habillage). L'habillage les
-# dessine en tuile « générique » et les assombrit sur la tuile blanche de l'élément choisi ; une autre image (icône
-# d'alkoFlix ou de extras/icons) reste blanche et disparaît sur cette tuile blanche (vu au banc, lot 3).
-ICONES_KODI = {
-    'chercher': 'DefaultAddonsSearch.png', 'reprendre': 'DefaultInProgressShows.png', 'ma-liste': 'DefaultPlaylist.png',
-    'favoris': 'DefaultFavourites.png', 'tendances': 'DefaultAddonVisualization.png', 'recents': 'DefaultRecentlyAddedMovies.png',
-    'populaires': 'DefaultMusicCompilations.png', 'notes': 'DefaultMusicTop100.png', 'genres': 'DefaultGenre.png',
-    'annees': 'DefaultYear.png', 'diffuseurs': 'DefaultStudios.png', 'reseaux': 'DefaultNetwork.png',
-    'aleatoires': 'DefaultPartyMode.png', 'en-diffusion': 'DefaultAddonPVRClient.png', 'listes': 'DefaultVideoPlaylists.png',
-    'films': 'DefaultMovies.png', 'series': 'DefaultTVShows.png', 'disney': 'DefaultAddonHelper.png', 'pixar': 'DefaultSets.png',
-    'documentaires': 'DefaultAddonLibrary.png', 'spectacles': 'DefaultGenres.png', 'concerts': 'DefaultAddonLyrics.png',
-    'mangas': 'DefaultAddonImages.png', 'direct': 'DefaultAddonPVRClient.png', 'replay': 'DefaultAddonsRecentlyUpdated.png',
-    'chaine': 'DefaultTVShowTitle.png', 'internet': 'DefaultAddonWebSkin.png', 'extension': 'DefaultAddonVideo.png',
+# Deux icônes par entrée de sous-menu, vérifiées au banc (lot 3) :
+# - en rangée de tuiles : une icône d'Arctic Fuse 3 nommée « Default… » (dossier media de l'habillage), que
+#   l'habillage dessine en tuile « générique » et assombrit sur la tuile blanche de l'élément choisi. Toute autre
+#   image (icône d'alkoFlix, extras/icons) reste blanche et disparaît sur cette tuile blanche ;
+# - dans le sous-menu du menu latéral (liste, touche Info) : un glyphe de extras/icons, teinté par l'habillage ;
+#   les icônes « Default… » y sont dessinées trop grandes et recouvrent le texte.
+ICONES = {   # nom : (tuile, glyphe)
+    'chercher': ('DefaultAddonsSearch.png', 'magnifying-glass'), 'reprendre': ('DefaultInProgressShows.png', 'play'),
+    'ma-liste': ('DefaultPlaylist.png', 'bookmark'), 'favoris': ('DefaultFavourites.png', 'heart'),
+    'tendances': ('DefaultAddonVisualization.png', 'arrow-trend-up'), 'recents': ('DefaultRecentlyAddedMovies.png', 'clock'),
+    'populaires': ('DefaultMusicCompilations.png', 'fire'), 'notes': ('DefaultMusicTop100.png', 'star'),
+    'genres': ('DefaultGenre.png', 'masks-theater'), 'annees': ('DefaultYear.png', 'calendar'),
+    'diffuseurs': ('DefaultStudios.png', 'building'), 'reseaux': ('DefaultNetwork.png', 'satellite-dish'),
+    'aleatoires': ('DefaultPartyMode.png', 'shuffle'), 'en-diffusion': ('DefaultAddonTvInfo.png', 'signal'),
+    'listes': ('DefaultVideoPlaylists.png', 'list-check'), 'films': ('DefaultMovies.png', 'film'),
+    'series': ('DefaultTVShows.png', 'tv'), 'disney': ('DefaultAddonHelper.png', 'wand-magic-sparkles'),
+    'pixar': ('DefaultSets.png', 'cubes'), 'documentaires': ('DefaultAddonLibrary.png', 'book-open'),
+    'spectacles': ('DefaultGenres.png', 'masks-theater'), 'concerts': ('DefaultAddonLyrics.png', 'microphone-lines'),
+    'mangas': ('DefaultAddonImages.png', 'dragon'), 'direct': ('DefaultAddonPVRClient.png', 'livetv'),
+    'replay': ('DefaultAddonsRecentlyUpdated.png', 'arrow-rotate-left'), 'chaine': ('DefaultTVShowTitle.png', 'tv'),
+    'internet': ('DefaultAddonWebSkin.png', 'globe'), 'extension': ('DefaultAddonVideo.png', 'circle-play'),
 }
+TUILES = {tuile for tuile, _ in ICONES.values()}
+GLYPHES = {tuile: glyphe for tuile, glyphe in ICONES.values()}
+assert len(TUILES) == len(ICONES), 'une icône de tuile par nom (le glyphe en est déduit)'
 # Icône de menu de chaque catégorie d'alkoFlix, d'après le nom de l'image qu'alkoFlix lui donne (iconImage).
 ICONES_ALKOFLIX = {
     'trending.png': 'tendances', 'recent.png': 'recents', 'popular.png': 'populaires', 'most_voted.png': 'notes',
@@ -39,13 +50,21 @@ ICONES_ALKOFLIX = {
     'movies.png': 'films', 'tv.png': 'series', 'disney.png': 'disney', 'pixar.png': 'pixar', 'genre_documentary.png': 'documentaires',
     'genre_comedy.png': 'spectacles', 'genre_music.png': 'concerts', 'anime.png': 'mangas',
 }
-# Menu latéral et menu Options (listes à icônes, que l'habillage teinte lui-même).
+# Menu latéral, menu Options et glyphes des sous-menus (listes à icônes, que l'habillage teinte lui-même).
 ICONES_SKIN = ('film', 'tv', 'child', 'tower-broadcast', 'book-open', 'masks-theater', 'layer-group', 'livetv',
-               'puzzle-piece', 'screwdriver-wrench', 'power', 'bars')
+               'puzzle-piece', 'screwdriver-wrench', 'power', 'bars') + tuple(sorted(set(GLYPHES.values())))
+# Sous-menus du menu latéral (touche Info sur une rubrique) ; les autres ne servent qu'en rangée.
+MENUS_LATERAUX = ('home', '1101', '1102', '1103', '1104', '1106', '1108', '1109')
 
 
 def icone(nom):
-    return ICONES_KODI[nom]
+    """Icône de tuile ; le glyphe du menu latéral en est déduit par en_liste()."""
+    return ICONES[nom][0]
+
+
+def en_liste(entrees):
+    """Les mêmes entrées, avec le glyphe du menu latéral à la place de l'icône de tuile."""
+    return [dict(e, icon=icone_skin(GLYPHES[e['icon']])) for e in entrees]
 
 
 def icone_alkoflix(nom):
@@ -196,10 +215,11 @@ VSTREAM_ENTREES = [entree('vstream', 'vStream', VSTREAM, icone('extension')),
 
 
 def menu_natif(cle, label, menu):
-    """Rangée de menus cliquables : le sous-menu `menu`, servi par Skin Variables depuis un fichier local."""
+    """Rangée de menus cliquables : les entrées du sous-menu `menu` en tuiles (fichier « <menu>tuilessubmenu »,
+    icônes de tuile), servies par Skin Variables depuis un fichier local."""
     return {'label': label, 'icon': icone_skin('bars'), 'target': 'videos', 'widget_style': 'Square', 'widget_limit': '25',
             'guid': guid('rangee', cle),
-            'path': 'plugin://script.skinvariables/?info=get_shortcuts_node&menu=%s&skin=%s' % (menu, SKIN)}
+            'path': 'plugin://script.skinvariables/?info=get_shortcuts_node&menu=%stuilessubmenu&skin=%s' % (menu, SKIN)}
 
 
 def jaquettes(base, label, limite='20', listes=False):
@@ -217,19 +237,19 @@ def _par_cle(menu, cle):
 def rangees(formule):
     dyn = formule != 'allegee'
     r = {
-        'home': ([jaquettes(REPRENDRE, 'Reprendre', '15', listes=True)] if dyn else []) + [menu_natif('acces', 'Accès rapides', 'homesubmenu')],
+        'home': ([jaquettes(REPRENDRE, 'Reprendre', '15', listes=True)] if dyn else []) + [menu_natif('acces', 'Accès rapides', 'home')],
         '1101': ([jaquettes(_par_cle('1101', 'film-tendances'), 'Films du moment')] if dyn else [])
-        + [menu_natif('films', 'Catégories', '1101submenu')],
+        + [menu_natif('films', 'Catégories', '1101')],
         '1102': ([jaquettes(_par_cle('1102', 'serie-tendances'), 'Séries du moment')] if dyn else [])
-        + [menu_natif('series', 'Catégories', '1102submenu')],
+        + [menu_natif('series', 'Catégories', '1102')],
         '1103': ([jaquettes(_par_cle('1103films', 'anim-film-tendances'), "Films d'animation")] if dyn else [])
-        + [menu_natif('anim-films', "Films d'animation : catégories", '1103filmssubmenu')]
+        + [menu_natif('anim-films', "Films d'animation : catégories", '1103films')]
         + ([jaquettes(_par_cle('1103series', 'anim-serie-tendances'), 'Séries animées')] if dyn else [])
-        + [menu_natif('anim-series', 'Séries animées : catégories', '1103seriessubmenu')],
-        '1104': [menu_natif('tv', 'TV & Replay', '1104submenu')],
-        '1106': [menu_natif('docs', 'Documentaires', '1106submenu')],
-        '1108': [menu_natif('spectacles', 'Spectacles', '1108submenu')],
-        '1109': [menu_natif('autres', 'Autres', '1109submenu')],
+        + [menu_natif('anim-series', 'Séries animées : catégories', '1103series')],
+        '1104': [menu_natif('tv', 'TV & Replay', '1104')],
+        '1106': [menu_natif('docs', 'Documentaires', '1106')],
+        '1108': [menu_natif('spectacles', 'Spectacles', '1108')],
+        '1109': [menu_natif('autres', 'Autres', '1109')],
     }
     return r
 
