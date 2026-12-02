@@ -89,9 +89,14 @@ def ancienne_version():
 def mettre_a_jour():
     """Nouvelle interface publiée pour la formule en place : même parcours, formule gardée."""
     formule = formules.retenue()
-    if formule is not None:
-        installer(imposee=formule, question="Installer la nouvelle interface (formule %s) ?[CR]Tes comptes, favoris, "
-                                            "reprises et réglages personnels ne sont pas touchés.")
+    if formule is None:
+        return
+    trouvee = mises_a_jour.disponible(formule)
+    if trouvee and mises_a_jour.script_trop_ancien(trouvee[1], version_script()):
+        kodi.dialog().ok(C.TITRE, mises_a_jour.message_script(trouvee[0], trouvee[1], version_script()))   # sans question
+        return
+    installer(imposee=formule, question="Installer la nouvelle interface (formule %s) ?[CR]Tes comptes, favoris, "
+                                        "reprises et réglages personnels ne sont pas touchés.")
 
 
 def installer(imposee=None, question=None):

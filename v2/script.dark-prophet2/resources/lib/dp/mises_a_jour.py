@@ -85,6 +85,8 @@ def valider(contenu):
     for formule, pack in packs.items():
         if not isinstance(pack, dict) or version(pack.get('version')) is None or version(pack.get('script_min')) is None:
             raise Refus('pack %s : version invalide' % formule)
+        if version(pack['script_min']) > version(script['version']):
+            raise Refus('pack %s : demande un script qui n\'est pas publié' % formule)
         if pack.get('fichier') != 'af3-%s-%s.zip' % (formule, pack['version']):
             raise Refus('pack %s : nom de fichier inattendu' % formule)
         if not isinstance(pack.get('sha256'), str) or not SHA256.match(pack['sha256']):
@@ -188,15 +190,23 @@ def bloquees(contenu, aujourdhui=None):
     return trouvees
 
 
+def script_trop_ancien(script_min, version_script):
+    return archives.version(version_script) is None or archives.version(version_script) < version(script_min)
+
+
+def message_script(version_pack, script_min, version_script):
+    return ("La nouvelle interface (%s) demande d'abord la mise à jour de DaRk-PrOphEt (%s minimum, tu as la %s).[CR]"
+            "Kodi la fait de lui-même ; pour l'accélérer : Extensions > Mes extensions > Programmes > DaRk-PrOphEt > "
+            "Mettre à jour. Relance ensuite DaRk-PrOphEt pour l'interface." % (version_pack, script_min, version_script))
+
+
 def choisir_pack(contenu, formule, version_script):
     """Entrée du pack de `formule` ; lève Refus s'il demande un script plus récent ou si une dépendance est bloquée."""
     pack = contenu['packs'].get(formule)
     if pack is None:
         raise Refus("Aucune interface n'est publiée pour cette formule.")
-    if archives.version(version_script) is None or archives.version(version_script) < version(pack['script_min']):
-        raise Refus("La nouvelle interface (%s) demande d'abord la mise à jour de DaRk-PrOphEt (%s minimum, tu as la %s).[CR]"
-                    "Kodi la fait de lui-même ; pour l'accélérer : Extensions > Mes extensions > Programmes > DaRk-PrOphEt > "
-                    "Mettre à jour. Relance ensuite DaRk-PrOphEt pour l'interface." % (pack['version'], pack['script_min'], version_script))
+    if script_trop_ancien(pack['script_min'], version_script):
+        raise Refus(message_script(pack['version'], pack['script_min'], version_script))
     probleme = bloquees(contenu)
     if probleme:
         nom, installee, raison = probleme[0]

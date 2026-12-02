@@ -16,8 +16,14 @@ v2/
     contexte.py                  menu contextuel « Chercher dans vStream » (Full)
     resources/players/vstream.json
     resources/lib/dp/            le code, en modules
+    resources/lib/tiers/         python-ecdsa et six, copies vérifiées (PROVENANCE.json)
+  generateur/                    fabrication des packs af3-<formule>-<version>.zip
+  packs/                         packs versionnés et immuables + derniere.json signé
+  depot/                         dépôt Kodi 2.x (repository.dark-prophet2, zips/, dépôts tiers copiés)
+  distribution/                  outils : dépôt, signature (éditeur), publication, contrôles de la CI, provenance
   tests/                         tests sans Kodi (faux modules xbmc*)
   ARCHITECTURE.md
+  DISTRIBUTION.md                distribution, signature, publication, limites de sécurité
 ```
 
 ## Modules (`resources/lib/dp/`)
@@ -40,6 +46,9 @@ v2/
 | `telephone` | saisie depuis un téléphone : session unique et chiffrée de bout en bout, bornes, arrêt automatique | xbmc, xbmcgui |
 | `catchup` | identifiants Catch-up TV | xbmcaddon, xbmcgui |
 | `recherche` | recherche limitée au catalogue alkoFlix | xbmc, xbmcaddon |
+| `signature` | vérification Ed25519 des métadonnées (python-ecdsa, importé seulement au moment de vérifier), enveloppe, clés révoquées | — |
+| `mises_a_jour` | métadonnées signées `derniere.json` : forme, anti-retour arrière (`confiance.json`), fraîcheur, choix et téléchargement vérifié du pack, vérification à l'ouverture et en arrière-plan | xbmc, xbmcgui (à la demande) |
+| `verification` | module minuscule chargé par le service : vérification due ? alarme de Kodi 10 min après le démarrage | xbmc |
 | `installation` | parcours « Installer / Mettre à jour / Réinitialiser » communs aux trois formules | tout ce qui précède |
 | `menu` | menu principal | — |
 
@@ -66,6 +75,11 @@ pack appliqué en transaction. Si la bascule est interrompue, la reprise (assist
 note la formule visée ; sinon la visée est oubliée. Pas de pack = rien d'autre ne change.
 
 ## Packs et manifeste
+
+Les packs ne sont plus servis à une adresse fixe : le script lit d'abord `v2/packs/derniere.json` (signé Ed25519,
+voir `DISTRIBUTION.md`), qui désigne pour chaque formule l'archive versionnée, sa taille et son SHA-256. Ordre
+des contrôles : signature, forme, numéro (anti-retour arrière), script minimal et dépendances bloquées, taille et
+empreinte de l'archive, puis manifeste ci-dessous (dont `version_pack` identique à celle annoncée).
 
 Un pack = zip des dossiers d'habillage (`addon_data/skin.arctic.fuse.3`, `addon_data/script.skinvariables`) +
 `manifeste.json` : `format`, `formule`, `version_pack`, `script_min`, `fichiers` {chemin : sha256}. Refusé avant

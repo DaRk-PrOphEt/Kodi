@@ -133,6 +133,12 @@ class Metadonnees(Base):
         self.assertIn("Kodi reste utilisable", str(e.exception))
         self.assertEqual(M.lire_confiance()['numero'], 0)
 
+    def test_pack_demandant_un_script_non_publie_refuse(self):
+        with self.assertRaises(M.Refus) as e:
+            M.accepter(self.publier(version_standard={'script_min': '9.0.0'}))
+        self.assertIn("pas publié", str(e.exception))
+        self.assertEqual(M.lire_confiance()['numero'], 0)
+
     def test_signature_invalide_ou_cle_de_test_hors_liste(self):
         C.CLES_PUBLIQUES = {}
         with self.assertRaises(M.Refus):
@@ -232,7 +238,7 @@ class Pack(Base):
         self.assertIn('version du pack', str(e.exception))
 
     def test_pack_demandant_un_script_plus_recent(self):
-        self.publier(version_standard={'script_min': '2.0.1'})
+        self.publier(version_standard={'script_min': '2.0.1'}, script={'version': '2.0.1'})
         with self.assertRaises(M.Refus) as e:
             M.obtenir_pack('standard', '2.0.0')
         self.assertIn("d'abord la mise à jour de DaRk-PrOphEt", str(e.exception))
@@ -283,6 +289,28 @@ class Disponible(Base):
         self.marqueur('2.0.0')
         self.assertIsNone(M.disponible(d.FORMULES['full']))
         self.assertEqual(M.lire_confiance()['numero'], 4)
+
+
+    def test_script_trop_ancien_sans_question(self):
+        """Interface annoncée qui demande un script plus récent : un message, aucune question, aucun téléchargement."""
+        from dp import installation as I
+        M.accepter(self.publier(version_standard={'version': '2.0.1', 'script_min': '2.0.1'}, packs={'standard': self.packs['standard']}, script={'version': '2.0.1'}))
+        self.marqueur('2.0.0')
+        messages, appels = [], []
+        vrais = (I.formules.retenue, I.version_script, I.installer, I.kodi.dialog)
+        I.formules.retenue = lambda: d.FORMULES['standard']
+        I.version_script = lambda: '2.0.0'
+        I.installer = lambda **a: appels.append(a)
+        I.kodi.dialog = lambda: types.SimpleNamespace(ok=lambda titre, texte: messages.append(texte),
+                                                      yesno=lambda *a: self.fail('question posée'))
+        try:
+            Faux.demandes[:] = []
+            I.mettre_a_jour()
+        finally:
+            I.formules.retenue, I.version_script, I.installer, I.kodi.dialog = vrais
+        self.assertEqual(appels, [])
+        self.assertEqual(Faux.demandes, [])
+        self.assertIn('2.0.1 minimum, tu as la 2.0.0', messages[0])
 
 
 class ArrierePlan(Base):
@@ -343,7 +371,7 @@ class ArrierePlan(Base):
         self.assertGreaterEqual(etat['reussie'], etat['tentative'])
 
     def test_ordre_script_puis_interface(self):
-        self.publier(version_standard={'version': '2.0.1', 'script_min': '2.0.1'}, packs={'standard': self.packs['standard']})
+        self.publier(version_standard={'version': '2.0.1', 'script_min': '2.0.1'}, packs={'standard': self.packs['standard']}, script={'version': '2.0.1'})
         with open(C.MARQUEUR_PACK, 'w') as sortie:
             json.dump({'version_pack': '2.0.0'}, sortie)
         self.assertEqual(self.lancer(), ["Nouvelle interface 2.0.1 : Kodi doit d'abord mettre DaRk-PrOphEt à jour"])
