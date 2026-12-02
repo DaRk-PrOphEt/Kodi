@@ -1,0 +1,54 @@
+{
+ "note": "Archives officielles copiées octet pour octet, jamais modifiées ni décompressées. Contrôle hors ligne : python3 v2/distribution/provenance.py ; comparaison avec l'amont (réseau) : python3 v2/distribution/provenance.py --amont.",
+ "verifie_le": "2026-12-02",
+ "archives": {
+  "repository.jurialmunkey-3.7.zip": {
+   "id": "repository.jurialmunkey",
+   "version": "3.7",
+   "source": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/repository.jurialmunkey-3.7.zip",
+   "sha256": "0d5ae6a24731a31d04679b52549fbacef28e7fec82b811a0af084cd80b51e278",
+   "licence": "non précisée",
+   "note": "Dépôt d'Arctic Fuse 3 (jurialmunkey). Kodi 21 : catalogues « repo » et « omega ». La 1.x copie la 3.4 (mêmes catalogues pour Kodi 21)."
+  },
+  "repository.alkoflix-1.0.1.zip": {
+   "id": "repository.alkoflix",
+   "version": "1.0.1",
+   "source": "https://raw.githubusercontent.com/alKODIque/repository.alkoflix/master/repository.alkoflix-1.0.1.zip",
+   "sha256": "dd595432e497571e65d6c9ec27e6c3dab6f57db5031ceb414721bd4ef10e3ed5",
+   "licence": "GPL-3.0",
+   "note": "Dépôt d'alkoFlix (Les alKODIques). Absent de son propre catalogue : Kodi ne le met jamais à jour seul. Republié par l'auteur sous le même numéro (texte des nouveautés seulement) depuis la copie de la 1.x."
+  },
+  "catchuptvandmore.kodi.release-0.0.6.zip": {
+   "id": "catchuptvandmore.kodi.release",
+   "version": "0.0.6",
+   "source": "https://raw.githubusercontent.com/Catch-up-TV-and-More/repository.catchuptvandmore/master/zips/release/catchuptvandmore.kodi.release/catchuptvandmore.kodi.release-0.0.6.zip",
+   "sha256": "587117c992ec7588511fea3feb2b5e0a348d3991d484d6bcab1ae3a925342e5f",
+   "licence": "GPL-2.0 (LICENSE.txt)",
+   "note": "Dépôt de Catch-up TV & More (canal stable). Identique à la copie de la 1.x."
+  },
+  "repository.vstream-0.0.6.zip": {
+   "id": "repository.vstream",
+   "version": "0.0.6",
+   "source": "https://kodi-vstream.github.io/repo/repository.vstream-0.0.6.zip",
+   "sha256": "4339c88ccb5791b411e0be4a5947072c9dba109084e51fe40afc1a14f34cd7a6",
+   "licence": "non précisée",
+   "note": "Dépôt de vStream (Full seulement). Identique à la copie de la 1.x."
+  },
+  "repository.tidb.repo-2.0.0.zip": {
+   "id": "repository.tidb.repo",
+   "version": "2.0.0",
+   "source": "https://raw.githubusercontent.com/TheIntroDB/kodi-addon/main/docs/repository.tidb.repo-2.0.0.zip",
+   "sha256": "2736a53e6d8fd45d5a79023c4ed993ea151678e1cdd78b47797c011d4323ac96",
+   "licence": "GPL-3.0-or-later",
+   "note": "Dépôt de TheIntroDB (Full, facultatif). Republié par l'auteur sous le même numéro (licence ajoutée) depuis la copie de la 1.x."
+  },
+  "script.module.dnspython-1.12.1.zip": {
+   "id": "script.module.dnspython",
+   "version": "1.12.1",
+   "source": "https://kodi-vstream.github.io/repo/script.module.dnspython-1.12.1.zip",
+   "sha256": "70b2a57ed8938c57bc19946e31748ad7cf8b898bcbe654219e1e7dac708b57c5",
+   "licence": "ISC / BSD-style",
+   "note": "DNS Python (Full, facultatif). Absent de tout catalogue : seule extension tierce servie telle quelle par notre dépôt. Identique à la copie de la 1.x."
+  }
+ }
+}

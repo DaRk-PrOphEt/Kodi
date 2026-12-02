@@ -1,0 +1,2 @@
+# Outils de la CI, installés seulement si leur empreinte correspond (pip --require-hashes).
+pyflakes==3.2.0 --hash=sha256:84b5be138a2dfbb40689ca07e2152deb896a65c3a3e24c251c5c62489568074a

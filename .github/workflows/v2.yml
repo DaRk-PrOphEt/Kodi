@@ -1,0 +1,48 @@
+# Contrôles de DaRk-PrOphEt 2 (dossier v2/). Ne publie RIEN, n'a accès à aucun secret, ne peut rien écrire dans le
+# dépôt : toute publication est un push fait à la main, avec l'accord explicite de l'éditeur (v2/DISTRIBUTION.md).
+# Actions épinglées par empreinte de commit (une étiquette peut être déplacée, une empreinte non) ; à mettre à jour
+# à la main après lecture de leurs notes de version.
+name: v2
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: '3.11'   # celle de Kodi 21 (Android, Linux, Windows)
+      - name: Outils de contrôle (empreintes vérifiées)
+        run: python -m pip install --disable-pip-version-check --no-deps --require-hashes -r v2/distribution/outils-ci.txt
+      - name: Analyse statique (hors bibliothèques tierces copiées)
+        run: python -m pyflakes v2/script.dark-prophet2/*.py v2/script.dark-prophet2/resources/lib/dp v2/generateur v2/distribution v2/tests
+      - name: Tests
+        run: bash v2/tests/tout.sh
+      - name: Packs reproductibles
+        run: python v2/generateur/generer.py --verifier
+      - name: Dépôt Kodi 2.x reproductible, dépôts tiers conformes à leur provenance
+        run: python v2/distribution/generer_depot.py --verifier
+      - name: Métadonnées signées (signature, empreintes, versions, expiration)
+        run: |
+          if [ -f v2/packs/derniere.json ]; then python v2/distribution/publier.py verifier
+          else echo "Pas encore de métadonnées signées (v2/packs/derniere.json)."; fi
+      - name: Isolation 1.x / 2.x, secrets, fichiers interdits, clés de test, GitHub Pages
+        run: python v2/distribution/controles.py
+      - name: Outil de signature de l'éditeur (clé jetable)
+        run: python v2/distribution/signer.py essai
