@@ -15,7 +15,7 @@
     <setting id="indicator.traktfavourites" type="bool">false</setting>
     <setting id="hub.1108.disablegame" type="bool">false</setting>
     <setting id="hub.1107.disablechannels" type="bool">false</setting>
-    <setting id="Search.DisableDiscover" type="bool">true</setting>
+    <setting id="HomeSwitcher.Search.DisableDiscover" type="bool">true</setting>
     <setting id="labels.autoscroll" type="bool">false</setting>
     <setting id="tmdbhelper.enabledata" type="bool">true</setting>
     <setting id="osd.ondown.disablepvrosdchannels" type="bool">false</setting>
