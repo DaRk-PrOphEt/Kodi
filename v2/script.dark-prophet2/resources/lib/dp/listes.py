@@ -140,14 +140,24 @@ class Surveillance(object):
             self.journal('listes : favoris ou lectures modifiés, rangées concernées rechargées')
 
 
-def surveiller(formule):
-    """Boucle du service. Ne fait rien pour une formule sans rangées dynamiques (Allégée). Aucune question à
-    l'interface ici (getCondVisibility…) : le lecteur se demande sans passer par elle."""
+ATTENTE_FORMULE = 30
+
+
+def surveiller(lire_formule):
+    """Boucle du service. Kodi neuf : attend qu'une formule soit installée (relue toutes les ATTENTE_FORMULE s).
+    Ne fait rien pour une formule sans rangées dynamiques (Allégée). Aucune question à l'interface ici
+    (getCondVisibility…) : le lecteur se demande sans passer par elle."""
     import xbmc
-    if formule is None or not formule.rangees_dynamiques:
+    moniteur = xbmc.Monitor()
+    formule = lire_formule()
+    while formule is None:
+        if moniteur.waitForAbort(ATTENTE_FORMULE):
+            return
+        formule = lire_formule()
+    if not formule.rangees_dynamiques:
         kodi.log('listes : pas de rangées dynamiques dans cette formule, aucune surveillance')
         return
-    moniteur, lecteur = xbmc.Monitor(), xbmc.Player()
+    lecteur = xbmc.Player()
     surveillance = Surveillance(en_lecture=lecteur.isPlaying)
     while not moniteur.waitForAbort(PAS):
         surveillance.etape()

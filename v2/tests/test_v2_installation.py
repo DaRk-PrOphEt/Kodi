@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Manifeste des packs, formules, parcours d'installation, archives de Kodi, découpage en modules. Sans Kodi :
     python3 -I v2/tests/test_v2_installation.py"""
-import hashlib
 import io
 import json
 import os
@@ -14,7 +13,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kodi_factice import SANDBOX, SKIN, SOURCE, d, manifeste, xbmc   # noqa: E402
+from kodi_factice import SANDBOX, SKIN, SOURCE, d, manifeste   # noqa: E402
 
 REGLAGES = 'addon_data/%s/settings.xml' % SKIN
 NOEUD = 'addon_data/script.skinvariables/nodes/%s/skinvariables-shortcut-hubs.json' % SKIN

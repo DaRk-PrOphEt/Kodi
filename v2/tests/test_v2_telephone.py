@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kodi_factice import SANDBOX, d, xbmc   # noqa: E402
+from kodi_factice import SANDBOX, xbmc   # noqa: E402
 
 T = sys.modules['dp.telephone']
 JS = T.JS

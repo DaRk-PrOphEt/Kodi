@@ -17,4 +17,4 @@ if transactions.transaction_en_attente(C.ADDON_DATA):
     packs.reprendre_au_demarrage()
 with kodi.chrono('service : archives anciennes'):
     stockage.nettoyer_paquets()
-listes.surveiller(formules.retenue())
+listes.surveiller(formules.retenue)

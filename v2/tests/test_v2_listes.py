@@ -143,16 +143,26 @@ class Formules(unittest.TestCase):
     def test_allegee_aucune_surveillance(self):
         cree = []
         xbmc.Monitor = type('M', (), {'waitForAbort': lambda self, s=0: cree.append('boucle') or True})
-        L.surveiller(d.FORMULES['allegee'])
-        L.surveiller(None)
+        L.surveiller(lambda: d.FORMULES['allegee'])
         self.assertEqual(cree, [])
 
     def test_standard_et_full_surveillent(self):
         for cle in ('standard', 'full'):
             tours = []
             xbmc.Monitor = type('M', (), {'waitForAbort': lambda self, s=0: tours.append(s) or len(tours) > 2})
-            L.surveiller(d.FORMULES[cle])
+            L.surveiller(lambda: d.FORMULES[cle])
             self.assertEqual(tours, [L.PAS] * 3)
+
+    def test_kodi_neuf_attend_l_installation(self):
+        # Le service démarre avant l'installation : il relit la formule, puis surveille dès qu'elle existe.
+        tours, formules = [], [None, None, d.FORMULES['standard']]
+        xbmc.Monitor = type('M', (), {'waitForAbort': lambda self, s=0: tours.append(s) or len(tours) > 4})
+        L.surveiller(lambda: formules.pop(0))
+        self.assertEqual(tours, [L.ATTENTE_FORMULE, L.ATTENTE_FORMULE, L.PAS, L.PAS, L.PAS])
+
+    def test_kodi_neuf_arret_de_kodi_pendant_l_attente(self):
+        xbmc.Monitor = type('M', (), {'waitForAbort': lambda self, s=0: True})
+        L.surveiller(lambda: None)   # rend la main sans boucler
 
     def test_rafraichissement_cible(self):
         xbmc.commandes[:] = []
