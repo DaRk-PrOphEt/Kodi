@@ -100,12 +100,13 @@ def valeurs(cle, label, section, media, type_valeur, icone):
                                    catalogue_value_type=type_valeur, name=label, iconImage=icone), icone_alkoflix(icone))
 
 
-def section(cle, label, section_, media, icone):
+def section(cle, label, section_, media, image, tuile=None):
+    """tuile : nom d'icône (ICONES) quand celle d'alkoFlix ne convient pas à ce libellé."""
     params = dict(mode='catalogue.alkopaste_section', catalogue_section=section_)
     if media:
         params['catalogue_media_type'] = media
-    params.update(name=label, iconImage=icone)
-    return entree(cle, label, alko(**params), icone_alkoflix(icone))
+    params.update(name=label, iconImage=image)
+    return entree(cle, label, alko(**params), icone(tuile) if tuile else icone_alkoflix(image))
 
 
 def recherche(cle, label, genre, sections):
@@ -201,7 +202,7 @@ SOUS_MENUS = {
     '1108': [recherche('spectacle-chercher', 'Rechercher un spectacle', 'movie', 'spectacles|concerts'),
              section('spectacles', 'Spectacles', 'spectacles', None, 'genre_comedy.png'),
              section('concerts', 'Concerts', 'concerts', None, 'genre_music.png')],
-    '1109': [section('replay-alkoflix', 'Replay alkoFlix', 'replay', None, 'telecommande.png'),
+    '1109': [section('replay-alkoflix', 'Replay alkoFlix', 'replay', None, 'telecommande.png', tuile='replay'),
              entree('mangas', 'Mangas', alko(name='Animés japonais', iconImage='anime.png', mode='catalogue.alkopaste_folder',
                                              catalogue_folder='anime'), icone_alkoflix('anime.png')),
              FAVORIS],
