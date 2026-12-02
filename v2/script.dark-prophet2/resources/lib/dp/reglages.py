@@ -45,7 +45,10 @@ REGLAGES_EXTENSIONS = {
     C.UPNEXT: {'enablePlaylist': 'true', 'includeWatched': 'true'},
     # Conseil des auteurs d'alkoFlix : sans ce réglage, la lecture lancée depuis une fiche de l'habillage
     # peut faire planter Kodi sur certains appareils.
-    C.TMDBHELPER: {'only_resolve_strm': 'true'},
+    # « Jamais » pour la synchronisation (Trakt…) : sans cela, TMDb Helper ouvre de lui-même une fenêtre « Fournisseur
+    # de synchronisation » au premier affichage d'une liste (vu au banc, lot 3). Aucune synchronisation dans les formules.
+    C.TMDBHELPER: {'only_resolve_strm': 'true', 'sync_provider_watched': 'never', 'sync_provider_watchlist': 'never',
+                   'sync_provider_collection': 'never', 'sync_provider_scrobbling': 'never'},
     C.INTRO: {'anonymous_usage_reporting': 'false'},
     # « Info & Extra » ouvre la fenêtre d'information d'Arctic Fuse 3 ; recherche de liens plus courte, sans
     # toucher à la qualité (la 4K reste proposée).

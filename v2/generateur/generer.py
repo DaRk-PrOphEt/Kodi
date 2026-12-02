@@ -111,7 +111,10 @@ def controler(formule, contenu):
             continue
         for e in json.loads(octets):
             icone = e.get('icon', '')
-            if not (icone.startswith('special://skin/extras/icons/') or icone.startswith('image://special%3a%2f%2fhome%2faddons%2fplugin.video.alkoflix%2f')):
+            # Sous-menus (affichés aussi en rangée de tuiles) : seulement les icônes « Default… », lisibles au focus.
+            if chemin.endswith('submenu.json') and icone not in D.ICONES_KODI.values():
+                raise PackInvalide('%s : icône illisible au focus ou inconnue %r' % (chemin, icone))
+            if not (icone.startswith('special://skin/extras/icons/') or icone in D.ICONES_KODI.values()):
                 raise PackInvalide('%s : icône inattendue %r' % (chemin, icone))
             renvoi = re.search(r'get_shortcuts_node&menu=([\w]+)&', e.get('path', ''))
             if renvoi and renvoi.group(1) not in menus:

@@ -162,6 +162,21 @@ class Garde(unittest.TestCase):
             finally:
                 D.rangees = vraie
 
+    def test_icone_illisible_au_focus_refusee(self):
+        vrais = D.sous_menus
+        alkoflix = 'image://special%3a%2f%2fhome%2faddons%2fplugin.video.alkoflix%2fresources%2fskins%2fDefault%2fmedia%2fpopular.png/'
+
+        def fautifs(formule):
+            m = vrais(formule)
+            m['1101'] = [dict(m['1101'][0], icon=alkoflix)] + m['1101'][1:]
+            return m
+        D.sous_menus = fautifs
+        try:
+            with self.assertRaises(G.PackInvalide):
+                G.fabriquer('standard')
+        finally:
+            D.sous_menus = vrais
+
     def test_definition_non_modifiee_par_la_fabrication(self):
         avant = copy.deepcopy(D.SOUS_MENUS)
         G.fabriquer('full')

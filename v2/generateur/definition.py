@@ -17,21 +17,39 @@ FORMULES = ('allegee', 'standard', 'full')
 # Rangées dont le contenu dépend des favoris et des lectures : rechargées seules par le service (dp.listes).
 RELOAD = '&reload=$INFO[Window(Home).Property(DarkProphet.Listes)]'
 
-# Icônes utilisées, vérifiées au banc (fichiers présents dans alkoFlix 2.4.0 et Arctic Fuse 3.6.1).
-ICONES_ALKOFLIX = ('recent.png', 'most_voted.png', 'genres.png', 'calender.png', 'netflix.png', 'shuffle.png',
-                   'favourites.png', 'trending.png', 'popular.png', 'list-check.png', 'networks.png', 'telecommande.png',
-                   'movies.png', 'tv.png', 'disney.png', 'pixar.png', 'genre_documentary.png', 'genre_comedy.png',
-                   'genre_music.png', 'anime.png', 'player.png', 'thumbtack.png', 'genre_animation.png', 'watched.png',
-                   'search.png')
-ICONES_SKIN = ('search', 'film', 'tv', 'child', 'tower-broadcast', 'book-open', 'masks-theater', 'layer-group', 'livetv',
-               'arrow-rotate-left', 'globe', 'heart', 'puzzle-piece', 'screwdriver-wrench', 'power', 'addon', 'bars')
+# Icônes des sous-menus : celles d'Arctic Fuse 3 nommées « Default… » (dossier media de l'habillage). L'habillage les
+# dessine en tuile « générique » et les assombrit sur la tuile blanche de l'élément choisi ; une autre image (icône
+# d'alkoFlix ou de extras/icons) reste blanche et disparaît sur cette tuile blanche (vu au banc, lot 3).
+ICONES_KODI = {
+    'chercher': 'DefaultAddonsSearch.png', 'reprendre': 'DefaultInProgressShows.png', 'ma-liste': 'DefaultPlaylist.png',
+    'favoris': 'DefaultFavourites.png', 'tendances': 'DefaultAddonVisualization.png', 'recents': 'DefaultRecentlyAddedMovies.png',
+    'populaires': 'DefaultMusicCompilations.png', 'notes': 'DefaultMusicTop100.png', 'genres': 'DefaultGenre.png',
+    'annees': 'DefaultYear.png', 'diffuseurs': 'DefaultStudios.png', 'reseaux': 'DefaultNetwork.png',
+    'aleatoires': 'DefaultPartyMode.png', 'en-diffusion': 'DefaultAddonPVRClient.png', 'listes': 'DefaultVideoPlaylists.png',
+    'films': 'DefaultMovies.png', 'series': 'DefaultTVShows.png', 'disney': 'DefaultAddonHelper.png', 'pixar': 'DefaultSets.png',
+    'documentaires': 'DefaultAddonLibrary.png', 'spectacles': 'DefaultGenres.png', 'concerts': 'DefaultAddonLyrics.png',
+    'mangas': 'DefaultAddonImages.png', 'direct': 'DefaultAddonPVRClient.png', 'replay': 'DefaultAddonsRecentlyUpdated.png',
+    'chaine': 'DefaultTVShowTitle.png', 'internet': 'DefaultAddonWebSkin.png', 'extension': 'DefaultAddonVideo.png',
+}
+# Icône de menu de chaque catégorie d'alkoFlix, d'après le nom de l'image qu'alkoFlix lui donne (iconImage).
+ICONES_ALKOFLIX = {
+    'trending.png': 'tendances', 'recent.png': 'recents', 'popular.png': 'populaires', 'most_voted.png': 'notes',
+    'genres.png': 'genres', 'calender.png': 'annees', 'netflix.png': 'diffuseurs', 'networks.png': 'reseaux',
+    'shuffle.png': 'aleatoires', 'favourites.png': 'favoris', 'telecommande.png': 'en-diffusion', 'list-check.png': 'listes',
+    'movies.png': 'films', 'tv.png': 'series', 'disney.png': 'disney', 'pixar.png': 'pixar', 'genre_documentary.png': 'documentaires',
+    'genre_comedy.png': 'spectacles', 'genre_music.png': 'concerts', 'anime.png': 'mangas',
+}
+# Menu latéral et menu Options (listes à icônes, que l'habillage teinte lui-même).
+ICONES_SKIN = ('film', 'tv', 'child', 'tower-broadcast', 'book-open', 'masks-theater', 'layer-group', 'livetv',
+               'puzzle-piece', 'screwdriver-wrench', 'power', 'bars')
+
+
+def icone(nom):
+    return ICONES_KODI[nom]
 
 
 def icone_alkoflix(nom):
-    """Icône embarquée par alkoFlix, écrite encodée (image://…/) : sinon Arctic Fuse 3 affiche le logo de Kodi."""
-    assert nom in ICONES_ALKOFLIX, nom
-    chemin = 'special://home/addons/plugin.video.alkoflix/resources/skins/Default/media/' + nom
-    return 'image://' + chemin.replace(':', '%3a').replace('/', '%2f') + '/'
+    return icone(ICONES_ALKOFLIX[nom])
 
 
 def icone_skin(nom):
@@ -72,11 +90,11 @@ def section(cle, label, section_, media, icone):
 
 
 def recherche(cle, label, genre, sections):
-    return entree(cle, label, 'RunScript(%s,recherche,%s,%s)' % (ID, genre, sections), icone_skin('search'), target='')
+    return entree(cle, label, 'RunScript(%s,recherche,%s,%s)' % (ID, genre, sections), icone('chercher'), target='')
 
 
-def catchup(cle, label, chemin, icone):
-    return entree(cle, label, CATCHUP + chemin, icone_skin(icone))
+def catchup(cle, label, chemin, icone_):
+    return entree(cle, label, CATCHUP + chemin, icone(icone_))
 
 
 # --- Menu latéral : Recherche et Accueil (fixes dans Arctic Fuse 3), les rubriques, puis Options. -------------
@@ -95,13 +113,13 @@ RUBRIQUES = (
 
 # --- Sous-menus : les vraies catégories d'alkoFlix (et de Catch-up TV), communes aux trois formules. ------------
 REPRENDRE = entree('reprendre', 'Reprendre', alko(mode='navigator.in_progress_combined', progress_group='all', name='Reprendre'),
-                   icone_alkoflix('player.png'))
+                   icone('reprendre'))
 MA_LISTE = entree('ma-liste', 'Ma liste', alko(mode='navigator.watchlist_combined', name='Ma liste', progress_group='all'),
-                  icone_alkoflix('thumbtack.png'))
+                  icone('ma-liste'))
 FAVORIS = entree('favoris', 'Mes favoris', alko(name='Favoris', iconImage='favourites.png', mode='catalogue.alkopaste_global_favourites'),
                  icone_alkoflix('favourites.png'))
-EN_DIRECT = catchup('direct', 'En direct', 'main/tv_guide_menu/?_pickle_=80049538000000000000007d94288c075f7469746c655f948c064672616e6365948c08786d6c74765f6964944e8c076974656d5f6964948c0766725f6c69766594752e', 'livetv')
-REPLAY = catchup('replay', 'Replay', 'main/generic_menu/?_pickle_=8004953a000000000000007d94288c075f7469746c655f948c064672616e6365948c08786d6c74765f6964944e8c076974656d5f6964948c0966725f7265706c617994752e', 'arrow-rotate-left')
+EN_DIRECT = catchup('direct', 'En direct', 'main/tv_guide_menu/?_pickle_=80049538000000000000007d94288c075f7469746c655f948c064672616e6365948c08786d6c74765f6964944e8c076974656d5f6964948c0766725f6c69766594752e', 'direct')
+REPLAY = catchup('replay', 'Replay', 'main/generic_menu/?_pickle_=8004953a000000000000007d94288c075f7469746c655f948c064672616e6365948c08786d6c74765f6964944e8c076974656d5f6964948c0966725f7265706c617994752e', 'replay')
 
 SOUS_MENUS = {
     'home': [REPRENDRE, MA_LISTE, FAVORIS, recherche('rechercher', 'Rechercher', 'all', ''), EN_DIRECT, REPLAY],
@@ -151,12 +169,12 @@ SOUS_MENUS = {
     # RMC BFM Play absent : il bloque 120 s sans compte (lot 1). Aucune rangée de logos de chaînes : « En direct » les
     # affiche seulement quand on l'ouvre.
     '1104': [EN_DIRECT, REPLAY,
-             catchup('tf1', 'TF1+', 'channels/fr/tf1plus/tf1plus_root/?_pickle_=8004952e000000000000007d94288c075f7469746c655f948c045446312b948c08786d6c74765f6964944e8c076974656d5f6964946802752e', 'tv'),
-             catchup('francetv', 'France TV', 'channels/fr/francetv/francetv_root/?_pickle_=8004953c000000000000007d94288c075f7469746c655f948c094672616e6365205456948c08786d6c74765f6964944e8c076974656d5f6964948c086672616e6365747694752e', 'tv'),
-             catchup('6play', '6play', 'channels/fr/6play/sixplay_root/?_pickle_=8004952f000000000000007d94288c075f7469746c655f948c0536706c6179948c08786d6c74765f6964944e8c076974656d5f6964946802752e', 'tv'),
-             catchup('lequipe', "L'Équipe", 'channels/fr/lequipe/list_categories/?_pickle_=8004953b000000000000007d94288c075f7469746c655f948c094c27c3897175697065948c08786d6c74765f6964944e8c076974656d5f6964948c076c65717569706594752e', 'tv'),
-             catchup('sites', 'Sites internet', 'main/generic_menu/?_pickle_=80049541000000000000007d94288c075f7469746c655f948c0e536974657320696e7465726e6574948c08786d6c74765f6964944e8c076974656d5f6964948c08776562736974657394752e', 'globe'),
-             catchup('catchup-favoris', 'Mes favoris TV', 'main/favourites/?_pickle_=8004953c000000000000007d94288c075f7469746c655f948c074661766f726973948c08786d6c74765f6964944e8c076974656d5f6964948c0a6661766f75726974657394752e', 'heart')],
+             catchup('tf1', 'TF1+', 'channels/fr/tf1plus/tf1plus_root/?_pickle_=8004952e000000000000007d94288c075f7469746c655f948c045446312b948c08786d6c74765f6964944e8c076974656d5f6964946802752e', 'chaine'),
+             catchup('francetv', 'France TV', 'channels/fr/francetv/francetv_root/?_pickle_=8004953c000000000000007d94288c075f7469746c655f948c094672616e6365205456948c08786d6c74765f6964944e8c076974656d5f6964948c086672616e6365747694752e', 'chaine'),
+             catchup('6play', '6play', 'channels/fr/6play/sixplay_root/?_pickle_=8004952f000000000000007d94288c075f7469746c655f948c0536706c6179948c08786d6c74765f6964944e8c076974656d5f6964946802752e', 'chaine'),
+             catchup('lequipe', "L'Équipe", 'channels/fr/lequipe/list_categories/?_pickle_=8004953b000000000000007d94288c075f7469746c655f948c094c27c3897175697065948c08786d6c74765f6964944e8c076974656d5f6964948c076c65717569706594752e', 'chaine'),
+             catchup('sites', 'Sites internet', 'main/generic_menu/?_pickle_=80049541000000000000007d94288c075f7469746c655f948c0e536974657320696e7465726e6574948c08786d6c74765f6964944e8c076974656d5f6964948c08776562736974657394752e', 'internet'),
+             catchup('catchup-favoris', 'Mes favoris TV', 'main/favourites/?_pickle_=8004953c000000000000007d94288c075f7469746c655f948c074661766f726973948c08786d6c74765f6964944e8c076974656d5f6964948c0a6661766f75726974657394752e', 'favoris')],
     '1106': [recherche('doc-chercher', 'Rechercher un documentaire', 'movie', 'documentary_movie'),
              recherche('doc-serie-chercher', 'Rechercher une série documentaire', 'tv', 'documentary_series'),
              section('doc-films', 'Films documentaires', 'documentary_movie', None, 'genre_documentary.png'),
@@ -172,9 +190,9 @@ SOUS_MENUS = {
 # Le sous-menu « Dessins animés » du menu latéral réunit les deux.
 SOUS_MENUS['1103'] = SOUS_MENUS['1103films'][:2] + SOUS_MENUS['1103series'][:2] + SOUS_MENUS['1103films'][4:6] + SOUS_MENUS['1103series'][4:]
 # Full : accès à vStream dans « Autres », sans rangée de jaquettes en plus.
-VSTREAM_ENTREES = [entree('vstream', 'vStream', VSTREAM, icone_skin('addon')),
+VSTREAM_ENTREES = [entree('vstream', 'vStream', VSTREAM, icone('extension')),
                    entree('vstream-chercher', 'Rechercher dans vStream',
-                          VSTREAM + '?site=cHome&function=showMenuSearch&title=Recherche+directe&sFav=showMenuSearch', icone_skin('search'))]
+                          VSTREAM + '?site=cHome&function=showMenuSearch&title=Recherche+directe&sFav=showMenuSearch', icone('chercher'))]
 
 
 def menu_natif(cle, label, menu):
@@ -259,7 +277,7 @@ REGLAGES = {
         'homeswitcher.1103.mode': 'Standard'}),
     'standard': dict(REGLAGES_COMMUNS, **{
         'HomeSwitcher.Home.Spotlight.Path': _SPOTLIGHT, 'HomeSwitcher.Home.Spotlight.Label': 'À la une',
-        'HomeSwitcher.home.Spotlight.Limit': '10', 'HomeSwitcher.home.Spotlight.icon': icone_alkoflix('trending.png'),
+        'HomeSwitcher.home.Spotlight.Limit': '10', 'HomeSwitcher.home.Spotlight.icon': icone('tendances'),
         'tmdbhelper.enableblur': 'true', 'background.disablevideo': 'false', 'spotlight.enableslide': 'false',
         'homeswitcher.1103.mode': 'Standard'}),
 }
