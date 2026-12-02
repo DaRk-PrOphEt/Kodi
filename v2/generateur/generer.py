@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Générateur des packs d'interface de la 2.0 (Allégée, Standard, Full) à partir de definition.py et du socle.
+
+    python3 v2/generateur/generer.py            fabrique v2/packs/af3-<formule>.zip (les trois)
+    python3 v2/generateur/generer.py --verifier  refabrique en mémoire et compare aux packs présents (identiques ?)
+
+Déterministe : à définition et socle identiques, octets identiques (ordre trié, dates figées, JSON stable).
+Chaque pack est contrôlé avant d'être écrit (controler) ; une erreur arrête tout, aucun pack partiel n'est écrit.
+"""
+import hashlib
+import io
+import json
+import os
+import re
+import sys
+import zipfile
+from xml.etree import ElementTree
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ICI)
+import definition as D  # noqa: E402
+
+VERSION_PACK = '2.0.0'
+SCRIPT_MIN = '2.0.0'
+HABILLAGE = {'skin.arctic.fuse.3': '3.6.1', 'script.skinvariables': '2.3.15'}   # versions avec lesquelles les packs sont testés
+SORTIE = os.path.join(os.path.dirname(ICI), 'packs')
+NOEUDS = 'addon_data/script.skinvariables/nodes/%s/' % D.SKIN
+REGLAGES = 'addon_data/%s/settings.xml' % D.SKIN
+VUES = 'addon_data/script.skinvariables/%s-viewtypes.json' % D.SKIN
+MARQUEUR = NOEUDS + 'dark-prophet2.json'
+DATE = (2020, 1, 1, 0, 0, 0)
+# Ce qui ne doit jamais se trouver dans un pack.
+INTERDITS = ('api_key', 'alkodicons.coal', 'script.dark-prophet,', 'script.dark-prophet)', 'LoadProfile', 'rmcbfmplay',
+             '/storage/', '/home/', 'C:\\', 'password', 'token', 'mdp', '@')
+EXTENSIONS_FULL = ('plugin.video.vstream', 'plugin.video.tidb', 'script.module.dnspython')
+
+
+class PackInvalide(Exception):
+    pass
+
+
+def json_stable(donnees):
+    return (json.dumps(donnees, indent=4, ensure_ascii=False, sort_keys=False) + '\n').encode('utf-8')
+
+
+def reglages(formule):
+    """socle/settings.xml avec les réglages de la formule (valeurs remplacées, ou ajoutées si absentes)."""
+    with open(os.path.join(ICI, 'socle', 'settings.xml'), encoding='utf-8') as source:
+        xml = source.read()
+    for cle, valeur in sorted(D.REGLAGES[formule].items()):
+        echappee = valeur.replace('&', '&amp;').replace('<', '&lt;')
+        motif = re.compile(r'(<setting id="%s"(?: type="\w+")?)(?: default="true")?(?:>[^<]*</setting>| */>)' % re.escape(cle))
+        if motif.search(xml):
+            xml = motif.sub(lambda m: '%s>%s</setting>' % (m.group(1), echappee), xml, count=1)
+        else:
+            xml = xml.replace('</settings>', '    <setting id="%s" type="string">%s</setting>\n</settings>' % (cle, echappee))
+    return xml.encode('utf-8')
+
+
+def rubriques():
+    hubs = []
+    for numero, (fenetre, label, icone, chemin) in enumerate(D.RUBRIQUES):
+        hubs.append({'label': label, 'icon': D.icone_skin(icone), 'path': chemin, 'target': 'videos', 'window': fenetre,
+                     'slot': fenetre[2:], 'disabled': '', 'guid': 'guid-dphub' + fenetre})
+    # Live TV / PVR d'Arctic Fuse 3 : présent mais masqué (aucun PVR dans les formules).
+    hubs.insert(5, {'label': '$LOCALIZE[31085] / PVR', 'icon': D.icone_skin('livetv'), 'path': '', 'target': '', 'window': '1107',
+                    'slot': '07', 'disabled': 'True', 'guid': 'guid-5ecb16a4'})
+    return hubs
+
+
+def fichiers(formule):
+    """{chemin dans le pack : octets} de la formule, manifeste non compris."""
+    sortie = {REGLAGES: reglages(formule)}
+    with open(os.path.join(ICI, 'socle', 'viewtypes.json'), 'rb') as source:
+        sortie[VUES] = source.read()
+    noeud = lambda nom, donnees: sortie.__setitem__(NOEUDS + 'skinvariables-shortcut-%s.json' % nom, json_stable(donnees))
+    noeud('hubs', rubriques())
+    noeud('powermenu', D.OPTIONS)
+    noeud('searchwidgets', D.RECHERCHE)
+    for menu, entrees in sorted(D.sous_menus(formule).items()):
+        noeud(menu + 'submenu', entrees)
+    for page, rangees in sorted(D.rangees(formule).items()):
+        noeud(page + 'widgets', rangees)
+    # Marqueur : posé par la même transaction que l'interface, il dit au script quelle formule est réellement en place.
+    sortie[MARQUEUR] = json_stable({'formule': formule, 'version_pack': VERSION_PACK})
+    return sortie
+
+
+def controler(formule, contenu):
+    """Lève PackInvalide au premier défaut. Règles : racines, interdits, JSON/XML lisibles, renvois vers des menus
+    existants, icônes connues ; Allégée sans aucune rangée dynamique ni Spotlight ; composants Full seulement en Full."""
+    for chemin, octets in contenu.items():
+        if not (chemin == REGLAGES or chemin == VUES or (chemin.startswith(NOEUDS) and chemin.endswith('.json'))):
+            raise PackInvalide('%s : fichier non autorisé' % chemin)
+        texte = octets.decode('utf-8')
+        for interdit in INTERDITS:
+            if interdit in texte:
+                raise PackInvalide('%s : contient %r' % (chemin, interdit))
+        if formule != 'full':
+            for extension in EXTENSIONS_FULL:
+                if extension in texte:
+                    raise PackInvalide('%s : %s hors de la Full' % (chemin, extension))
+        if chemin.endswith('.json'):
+            json.loads(texte)
+        else:
+            ElementTree.fromstring(octets)
+    menus = {c[len(NOEUDS) + len('skinvariables-shortcut-'):-len('.json')] for c in contenu if c.startswith(NOEUDS)}
+    for chemin, octets in contenu.items():
+        if not chemin.startswith(NOEUDS) or chemin == MARQUEUR:
+            continue
+        for e in json.loads(octets):
+            icone = e.get('icon', '')
+            if not (icone.startswith('special://skin/extras/icons/') or icone.startswith('image://special%3a%2f%2fhome%2faddons%2fplugin.video.alkoflix%2f')):
+                raise PackInvalide('%s : icône inattendue %r' % (chemin, icone))
+            renvoi = re.search(r'get_shortcuts_node&menu=([\w]+)&', e.get('path', ''))
+            if renvoi and renvoi.group(1) not in menus:
+                raise PackInvalide('%s : menu %s absent' % (chemin, renvoi.group(1)))
+            if formule == 'allegee' and chemin.endswith('widgets.json') and 'searchwidgets' not in chemin:
+                if not e.get('path', '').startswith('plugin://script.skinvariables/?info=get_shortcuts_node'):
+                    raise PackInvalide('%s : rangée dynamique dans l\'Allégée (%s)' % (chemin, e.get('label')))
+    if formule == 'allegee':
+        valeurs = {s.get('id'): (s.text or '') for s in ElementTree.fromstring(contenu[REGLAGES]).iter('setting')}
+        if valeurs.get('HomeSwitcher.Home.Spotlight.Path') != 'noop':
+            raise PackInvalide('Spotlight dans l\'Allégée')
+
+
+def fabriquer(formule):
+    contenu = fichiers(formule)
+    controler(formule, contenu)
+    manifeste = {'format': 1, 'formule': formule, 'version_pack': VERSION_PACK, 'script_min': SCRIPT_MIN, 'habillage': HABILLAGE,
+                 'fichiers': {nom: hashlib.sha256(octets).hexdigest() for nom, octets in sorted(contenu.items())}}
+    contenu['manifeste.json'] = json_stable(manifeste)
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(tampon, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for nom in sorted(contenu):
+            info = zipfile.ZipInfo(nom, DATE)
+            info.compress_type, info.external_attr, info.create_system = zipfile.ZIP_DEFLATED, 0o644 << 16, 3
+            archive.writestr(info, contenu[nom])
+    return tampon.getvalue()
+
+
+def controler_socle():
+    for nom in sorted(os.listdir(os.path.join(ICI, 'socle'))):
+        with open(os.path.join(ICI, 'socle', nom), encoding='utf-8') as source:
+            texte = source.read()
+        for interdit in INTERDITS:
+            if interdit in texte:
+                raise PackInvalide('socle/%s : contient %r' % (nom, interdit))
+
+
+def principal(arguments):
+    controler_socle()
+    packs = {f: fabriquer(f) for f in D.FORMULES}   # tout est contrôlé avant d'écrire quoi que ce soit
+    if '--verifier' in arguments:
+        differents = []
+        for formule, octets in packs.items():
+            chemin = os.path.join(SORTIE, 'af3-%s.zip' % formule)
+            if not os.path.isfile(chemin) or open(chemin, 'rb').read() != octets:
+                differents.append(formule)
+        print('packs à jour' if not differents else 'packs différents de la définition : %s' % ', '.join(differents))
+        return 1 if differents else 0
+    os.makedirs(SORTIE, exist_ok=True)
+    for formule, octets in packs.items():
+        chemin = os.path.join(SORTIE, 'af3-%s.zip' % formule)
+        with open(chemin + '.tmp', 'wb') as sortie:
+            sortie.write(octets)
+        os.replace(chemin + '.tmp', chemin)
+        print('af3-%s.zip  %6d octets  sha256 %s' % (formule, len(octets), hashlib.sha256(octets).hexdigest()))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(principal(sys.argv[1:]))

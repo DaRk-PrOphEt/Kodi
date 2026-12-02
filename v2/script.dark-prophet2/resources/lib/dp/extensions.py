@@ -133,11 +133,34 @@ def installer_tout(addon_ids):
     return True
 
 
+def utilisateurs(addon_id, sauf=()):
+    """Extensions activées (hors `sauf`) qui ont besoin de `addon_id`."""
+    toutes = (kodi.rpc('Addons.GetAddons', {'enabled': True, 'properties': ['dependencies']}) or {}).get('addons') or []
+    return sorted(a['addonid'] for a in toutes if a.get('addonid') not in sauf and addon_id != a.get('addonid')
+                  and any(dep.get('addonid') == addon_id and not dep.get('optional') for dep in a.get('dependencies') or []))
+
+
 def activer(addon_ids, actif):
     """Allume ou éteint des extensions installées (passage d'une formule à l'autre). Kodi n'a pas de
-    désinstallation par JSON-RPC ; une extension éteinte ne lance plus de service ni de menu."""
+    désinstallation par JSON-RPC ; une extension éteinte ne lance plus de service ni de menu, ses données restent
+    (retour à la Full sans rien perdre). Une extension dont une autre extension activée a besoin n'est pas éteinte."""
     for addon_id in addon_ids:
         details = (kodi.rpc('Addons.GetAddonDetails', {'addonid': addon_id, 'properties': ['enabled']}) or {}).get('addon')
-        if details and details.get('enabled') != actif:
-            kodi.rpc('Addons.SetAddonEnabled', {'addonid': addon_id, 'enabled': actif})
-            kodi.log('%s %s' % (addon_id, 'activé' if actif else 'désactivé (hors de la formule)'))
+        if not details or details.get('enabled') == actif:
+            continue
+        if not actif:
+            besoin = utilisateurs(addon_id, sauf=addon_ids)
+            if besoin:
+                kodi.log('%s gardé activé : nécessaire à %s' % (addon_id, ', '.join(besoin)))
+                continue
+        kodi.rpc('Addons.SetAddonEnabled', {'addonid': addon_id, 'enabled': actif})
+        kodi.log('%s %s' % (addon_id, 'activé' if actif else 'désactivé (hors de la formule)'))
+
+
+def etat(addon_ids):
+    """{extension : activée ?} ; None si elle n'est pas installée."""
+    resultat = {}
+    for addon_id in addon_ids:
+        details = (kodi.rpc('Addons.GetAddonDetails', {'addonid': addon_id, 'properties': ['enabled']}) or {}).get('addon')
+        resultat[addon_id] = details.get('enabled') if details else None
+    return resultat

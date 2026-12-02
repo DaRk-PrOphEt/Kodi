@@ -109,6 +109,8 @@ class Session(object):
             champs = json.loads(clair.decode('utf-8').rstrip(' '))
             if not isinstance(champs, dict) or any(not isinstance(v, str) or len(v) > CHAMP_MAX for v in champs.values()):
                 raise ValueError
+            if any(not cle.endswith('.login') for cle in champs):
+                raise ValueError   # jamais de secret par le téléphone, même si une page modifiée en envoyait
         except (ValueError, RecursionError):
             self.refuser('contenu illisible')
         return champs
@@ -164,11 +166,13 @@ button{width:100%%;font:inherit;font-weight:700;padding:14px;border:0;border-rad
 
 def page(session, titre, consigne, comptes):
     """comptes : [(libellé, préfixe, déjà renseigné ?)]. Aucun identifiant n'est renvoyé, seulement « renseigné »."""
+    # Aucun champ de mot de passe : tant qu'aucune solution éprouvée n'authentifie l'appareil Kodi auprès du
+    # téléphone, aucun secret ne transite par le réseau (voir v2/ETUDE-SAISIE-TELEPHONE.md). Les mots de passe se
+    # saisissent dans Kodi (« Mes identifiants Catch-up TV »).
     champs = ''.join('<fieldset><legend>%s%s</legend><label>Adresse ou identifiant</label>'
-                     '<input name="%s.login" maxlength="%d" autocapitalize="none" autocomplete="off" placeholder="%s">'
-                     '<label>Mot de passe</label><input name="%s.password" type="password" maxlength="%d" autocomplete="off"></fieldset>'
+                     '<input name="%s.login" maxlength="%d" autocapitalize="none" autocomplete="off" placeholder="%s"></fieldset>'
                      % (html.escape(nom), ' (déjà renseigné)' if renseigne else '', cle, CHAMP_MAX,
-                        'laisser vide pour ne rien changer' if renseigne else '', cle, CHAMP_MAX)
+                        'laisser vide pour ne rien changer' if renseigne else '')
                      for nom, cle, renseigne in comptes)
     with open(JS, encoding='utf-8') as source:
         js = source.read()

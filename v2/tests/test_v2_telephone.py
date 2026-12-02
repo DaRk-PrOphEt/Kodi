@@ -41,13 +41,13 @@ class Chiffrement(unittest.TestCase):
         return chiffrer_js(self.s.cle, self.s.jeton, json.dumps(champs, ensure_ascii=False), nonce)
 
     def test_concordance_js_python_accents_compris(self):
-        champs = {'tf1plus.login': 'élodie@exemple.invalid', 'tf1plus.password': 'mot dé passe ✓ « 2 »'}
+        champs = {'tf1plus.login': 'élodie@exemple.invalid', '6play.login': 'nom dé compte ✓ « 2 »'}
         self.assertEqual(self.s.recevoir(self.envoyer(champs).encode()), (True, 'ok'))
         self.assertEqual(self.recu, [champs])
 
     def test_taille_fixe_quelle_que_soit_la_saisie(self):
-        courts = json.loads(self.envoyer({'a.password': 'x'}))
-        longs = json.loads(self.envoyer({'a.password': 'x' * 180}, nonce=b'\x02' * 16))
+        courts = json.loads(self.envoyer({'a.login': 'x'}))
+        longs = json.loads(self.envoyer({'a.login': 'x' * 180}, nonce=b'\x02' * 16))
         self.assertEqual(len(courts['c']), len(longs['c']))
 
     def test_octet_modifie_tronque_mauvaise_cle_refuses(self):
@@ -64,6 +64,11 @@ class Chiffrement(unittest.TestCase):
         for faute in fautes:
             with self.assertRaises(T.Refus):
                 self.s.recevoir(json.dumps(faute).encode())
+        self.assertEqual(self.recu, [])
+
+    def test_aucun_mot_de_passe_accepte_meme_d_une_page_modifiee(self):
+        with self.assertRaises(T.Refus):
+            self.s.recevoir(self.envoyer({'tf1plus.login': 'a@exemple.invalid', 'tf1plus.password': 'secret'}).encode())
         self.assertEqual(self.recu, [])
 
     def test_rejeu_et_seconde_saisie_refuses(self):
@@ -98,6 +103,11 @@ class Page(unittest.TestCase):
         html = T.page(T.Session(None), 'T', 'C', []).decode()
         self.assertIn('rel="icon" href="data:,"', html)
         self.assertIn('bouton.disabled = true', html)
+
+    def test_page_sans_champ_de_mot_de_passe(self):
+        html = T.page(T.Session(None), 'T', 'C', [('TF1+', 'tf1plus', False)]).decode()
+        self.assertNotIn('type="password"', html)
+        self.assertNotIn('.password', html)
 
     def test_aucun_identifiant_enregistre_dans_la_page(self):
         s = T.Session(lambda c: (True, ''))
@@ -139,10 +149,10 @@ class Serveur(unittest.TestCase):
 
     def test_parcours_complet_et_rien_dans_le_journal(self):
         self.assertEqual(self.requete(self.s.jeton)[0], 200)
-        corps = chiffrer_js(self.s.cle, self.s.jeton, '{"tf1plus.password": "SECRET-123"}', b'\x03' * 16).encode()
+        corps = chiffrer_js(self.s.cle, self.s.jeton, '{"tf1plus.login": "SECRET-123@exemple.invalid"}', b'\x03' * 16).encode()
         code, reponse = self.requete(self.s.jeton, corps, {'Content-Type': 'application/json'})
         self.assertEqual((code, json.loads(reponse)['ok']), (200, True))
-        self.assertEqual(self.recu, [{'tf1plus.password': 'SECRET-123'}])
+        self.assertEqual(self.recu, [{'tf1plus.login': 'SECRET-123@exemple.invalid'}])
         self.assertFalse(any('SECRET' in ligne for ligne in xbmc.journal))
 
     def test_mauvaise_adresse_comptee_et_arret(self):

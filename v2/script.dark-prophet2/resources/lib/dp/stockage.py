@@ -113,25 +113,63 @@ def vider(dossier, garder=()):
     return libere
 
 
-def nettoyer():
-    """À la demande, après confirmation : archives d'installation, fichiers temporaires et vignettes (qui se
-    refont seules). Rien de personnel : ni réglages, ni comptes, ni favoris, ni progressions."""
-    if not kodi.dialog().yesno(C.TITRE, "Nettoyer Kodi ?[CR]Supprime les archives d'installation, les fichiers temporaires "
-                                        "et les vignettes (elles se refont toutes seules).[CR]Tes réglages et tes comptes ne sont "
-                                        "pas touchés. Kodi se fermera à la fin."):
-        return
+def taille(dossier, garder=()):
+    total = 0
+    for chemin, _, fichiers in os.walk(dossier):
+        for fichier in fichiers:
+            if not fichier.endswith(garder):
+                try:
+                    total += os.path.getsize(os.path.join(chemin, fichier))
+                except OSError:
+                    pass
+    return total
+
+
+def categories_nettoyables():
+    """[(clé, libellé, octets estimés, cochée par défaut)]. Rien de personnel : ni réglages, ni comptes, ni favoris,
+    ni progressions, ni bases d'extensions, ni nos sauvegardes et transactions (toutes dans addon_data)."""
     import xbmcvfs
-    libere = vider(C.PAQUETS)
-    libere += vider(xbmcvfs.translatePath('special://temp/'), garder=('.log',))
-    # Kodi tient la liste de ses vignettes dans une base : on ne vide les vignettes que si la base part avec.
-    try:
-        for base in glob.glob(os.path.join(C.PROFIL, 'Database', 'Textures*.db*')):
-            taille = os.path.getsize(base)
-            os.remove(base)
-            libere += taille
-        libere += vider(os.path.join(C.PROFIL, 'Thumbnails'))
-    except OSError as erreur:
-        kodi.log('vignettes gardées : %r' % erreur)
-    kodi.dialog().ok(C.TITRE, "%d Mo libérés.[CR]Kodi va se fermer : relance-le. Les images reviendront au fil de la "
-                              "navigation." % round(libere / 1048576))
-    xbmc.executebuiltin('Quit')
+    vignettes = taille(os.path.join(C.PROFIL, 'Thumbnails')) + sum(
+        os.path.getsize(b) for b in glob.glob(os.path.join(C.PROFIL, 'Database', 'Textures*.db*')))
+    return [('archives', "Archives d'installation des extensions", taille(C.PAQUETS), True),
+            ('temporaires', 'Fichiers temporaires de Kodi', taille(xbmcvfs.translatePath('special://temp/'), garder=('.log',)), True),
+            ('vignettes', 'Vignettes (se refont en naviguant : réseau sollicité, Kodi plus lent un moment)', vignettes, False)]
+
+
+def nettoyer():
+    """À la demande : l'utilisateur voit chaque catégorie et sa taille, choisit, confirme ; on annonce ce qui a été
+    réellement libéré. Les vignettes sont facultatives (décochées) ; Kodi ne se ferme que si elles ont été vidées."""
+    import xbmcvfs
+    categories = categories_nettoyables()
+    choix = kodi.dialog().multiselect('Nettoyer Kodi : que retirer ?',
+                                      ['%s — environ %d Mo' % (libelle, round(octets / 1048576)) for _, libelle, octets, _ in categories],
+                                      preselect=[i for i, c in enumerate(categories) if c[3]])
+    if not choix:
+        return
+    retenues = [categories[i][0] for i in choix]
+    estime = sum(categories[i][2] for i in choix)
+    if not kodi.dialog().yesno(C.TITRE, "Retirer environ %d Mo ?[CR]Tes réglages, comptes, favoris et reprises ne sont pas touchés."
+                               % round(estime / 1048576)):
+        return
+    libere = 0
+    if 'archives' in retenues:
+        libere += vider(C.PAQUETS)
+    if 'temporaires' in retenues:
+        libere += vider(xbmcvfs.translatePath('special://temp/'), garder=('.log',))
+    if 'vignettes' in retenues:
+        # Kodi tient la liste de ses vignettes dans une base : on ne vide les vignettes que si la base part avec.
+        try:
+            for base in glob.glob(os.path.join(C.PROFIL, 'Database', 'Textures*.db*')):
+                taille_base = os.path.getsize(base)
+                os.remove(base)
+                libere += taille_base
+            libere += vider(os.path.join(C.PROFIL, 'Thumbnails'))
+        except OSError as erreur:
+            kodi.log('vignettes gardées : %r' % erreur)
+    kodi.log('nettoyage : %s, %d Mo libérés' % (', '.join(retenues), round(libere / 1048576)))
+    if 'vignettes' in retenues:
+        kodi.dialog().ok(C.TITRE, "%d Mo libérés.[CR]Kodi va se fermer : relance-le. Les images reviendront au fil de la "
+                                  "navigation." % round(libere / 1048576))
+        xbmc.executebuiltin('Quit')
+    else:
+        kodi.dialog().ok(C.TITRE, '%d Mo libérés.' % round(libere / 1048576))

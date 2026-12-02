@@ -47,6 +47,15 @@ def viser(formule):
         sortie.write(formule.cle)
 
 
+def visee():
+    """Clé de la formule en cours de mise en place, ou None."""
+    try:
+        with open(C.FICHIER_FORMULE + '.visee') as source:
+            return source.read().strip() or None
+    except OSError:
+        return None
+
+
 def conclure(reussie):
     """Fin de mise en place : la formule visée devient la formule installée (réussie) ou est oubliée."""
     visee = C.FICHIER_FORMULE + '.visee'

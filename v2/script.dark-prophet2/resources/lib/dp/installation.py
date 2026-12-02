@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Parcours communs aux trois formules : installer, mettre à jour ou changer de formule, réinitialiser.
 Ce qui diffère d'une formule à l'autre est lu dans formules.FORMULES, jamais testé ici."""
+import json
 import os
 import shutil
 
@@ -33,16 +34,63 @@ def choisir_formule(actuelle=None):
     return None if numero < 0 else formules.FORMULES[cles[numero]]
 
 
-def installer():
-    """Installation neuve, mise à jour de l'interface et passage d'une formule à l'autre : même parcours.
+def formule_du_pack():
+    """Formule écrite par le pack en place (marqueur posé par la même transaction que l'interface), ou None."""
+    try:
+        with open(C.MARQUEUR_PACK, encoding='utf-8') as source:
+            return formules.FORMULES.get(json.load(source).get('formule'))
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def diagnostic():
+    """Écarts entre la formule notée, le pack réellement en place et l'état des extensions ([] : cohérent, ou rien
+    d'installé). Appelé après la reprise d'une mise en place interrompue."""
+    if not transactions.transaction_en_attente(C.ADDON_DATA):
+        # Mise en place terminée mais pas confirmée (coupure juste après) : l'interface en place fait foi.
+        visee = formules.visee()
+        if visee is not None:
+            formules.conclure(reussie=formule_du_pack() is not None and formule_du_pack().cle == visee)
+    notee, pack = formules.retenue(), formule_du_pack()
+    if notee is None and pack is None:
+        return []
+    ecarts = []
+    if notee is None or pack is None or pack.cle != notee.cle:
+        ecarts.append('formule notée %s, interface en place %s' % (notee and notee.cle, pack and pack.cle))
+    reference = notee or pack
+    for addon_id in (C.SKIN, C.ALKOFLIX, C.CATCHUP):
+        if not kodi.installe(addon_id):
+            ecarts.append('%s absent' % addon_id)
+    etats = extensions.etat(formules.PROPRES_FULL)
+    for addon_id in reference.propres:
+        if etats.get(addon_id) is not True:
+            ecarts.append('%s absent ou éteint' % addon_id)
+    for addon_id in formules.a_desactiver(reference):
+        if etats.get(addon_id) is True and not extensions.utilisateurs(addon_id, sauf=formules.PROPRES_FULL):
+            ecarts.append('%s allumé hors de la Full' % addon_id)
+    return ecarts
+
+
+def reparer():
+    """Remet en ordre la formule de l'interface réellement en place (posée par la dernière transaction terminée),
+    ou à défaut la formule notée, par le parcours normal."""
+    formule = formule_du_pack() or formules.retenue()
+    if formule is not None:
+        installer(imposee=formule)
+
+
+def installer(imposee=None):
+    """Installation neuve, mise à jour de l'interface, passage d'une formule à l'autre et réparation : même parcours.
     Rien n'est remplacé tant que les extensions obligatoires et le pack vérifié ne sont pas là."""
     actuelle = formules.retenue()
-    formule = choisir_formule(actuelle)
+    formule = imposee or choisir_formule(actuelle)
     if formule is None:
         return
-    if not kodi.dialog().yesno(C.TITRE, "Installer la formule %s ?[CR]Kodi passera en français. Les réglages actuels de "
-                                        "l'interface seront remplacés (« Réinitialiser les réglages » remet ceux d'avant)."
-                                        % formule.libelle.split(' :')[0]):
+    question = ("Remettre en ordre la formule %s ?[CR]L'interface et les extensions de la formule sont réinstallées ; tes "
+                "comptes, favoris et reprises ne sont pas touchés." if imposee else
+                "Installer la formule %s ?[CR]Kodi passera en français. Les réglages actuels de l'interface seront remplacés "
+                "(« Réinitialiser les réglages » remet ceux d'avant).")
+    if not kodi.dialog().yesno(C.TITRE, question % formule.libelle.split(' :')[0]):
         return
     if not stockage.controler_place():
         return
@@ -57,6 +105,7 @@ def installer():
         return
     fond = interface.choisir_fond(redemander=actuelle is None)
     eteintes = formules.a_desactiver(formule)
+    extensions.activer(formule.propres, True)   # rallumées si un passage précédent les avait éteintes
     extensions.activer(eteintes, False)
     reglages.franciser()
     reglages.regler_confort(eteintes)

@@ -70,5 +70,7 @@ FICHIER_FORMULE = os.path.join(NOS_DONNEES, 'formule')
 FICHIER_FOND = os.path.join(NOS_DONNEES, 'fond')
 ETAT_AVANT = os.path.join(NOS_DONNEES, 'etat_avant.json')
 PAQUETS = xbmcvfs.translatePath('special://home/addons/packages/')
+# Posé par le pack lui-même (même transaction que l'interface) : la formule réellement en place.
+MARQUEUR_PACK = os.path.join(ADDON_DATA, 'script.skinvariables', 'nodes', SKIN, 'dark-prophet2.json')
 # Place à garder libre en plus de ce qu'on écrit : Kodi doit pouvoir enregistrer ses propres fichiers.
 MARGE_PLACE = 5 * 1024 * 1024

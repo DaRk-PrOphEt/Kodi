@@ -223,6 +223,110 @@ class Parcours(unittest.TestCase):
         self.assertEqual(self.journal, [])
 
 
+class Coupure(BaseException):
+    """Arrêt brutal (courant coupé) : rien ne peut l'intercepter dans le code testé."""
+
+
+class ChangementInterrompu(unittest.TestCase):
+    """Passage Full -> Standard coupé après chaque étape, puis redémarrage (reprise) et contrôle de cohérence."""
+    ETAPES = ('installer_tout', 'telecharger_pack', 'choisir_fond', 'activer', 'franciser', 'regler_confort', 'relier_alkoflix',
+              'relier_vstream', 'viser', 'appliquer_ici', 'conclure', 'nettoyer_paquets_installes')
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(SOURCE), 'generateur'))
+        import generer
+        self.packs = {f: generer.fabriquer(f) for f in ('standard', 'full')}
+        self.noms = ('installer_tout', 'telecharger_pack', 'choisir_fond', 'franciser', 'regler_confort', 'relier_alkoflix',
+                     'relier_vstream', 'nettoyer_paquets_installes', 'rpc', 'installe', 'changer_habillage', 'place_libre',
+                     'version_script', 'ADDON_DATA', 'SAUVEGARDE', 'FICHIER_FORMULE', 'MARQUEUR_PACK', 'noter_etat_avant',
+                     'activer', 'viser', 'appliquer_ici', 'conclure', 'NOS_DONNEES')
+        self.vrais = {n: getattr(d, n) for n in self.noms}
+        d.dialog = types.SimpleNamespace(ok=lambda *a: None, yesno=lambda *a: True, select=lambda titre, lignes, **k: self.choix)
+        self.monde()
+
+    def tearDown(self):
+        for nom, valeur in self.vrais.items():
+            setattr(d, nom, valeur)
+        sys.modules['xbmc'].habillage = SKIN
+
+    def monde(self):
+        racine = tempfile.mkdtemp(dir=SANDBOX)
+        d.ADDON_DATA, d.NOS_DONNEES = racine, os.path.join(racine, 'script.dark-prophet2')
+        d.SAUVEGARDE = os.path.join(d.NOS_DONNEES, 'sauvegarde')
+        d.FICHIER_FORMULE = os.path.join(d.NOS_DONNEES, 'formule')
+        d.MARQUEUR_PACK = os.path.join(racine, 'script.skinvariables', 'nodes', SKIN, 'dark-prophet2.json')
+        self.perso = os.path.join(racine, 'plugin.video.catchuptvandmore', 'settings.xml')
+        os.makedirs(os.path.dirname(self.perso))
+        with open(self.perso, 'w') as f:
+            f.write('<settings><setting id="tf1plus.login">a@exemple.invalid</setting></settings>')
+        self.extensions = {'plugin.video.vstream': True, 'plugin.video.tidb': True, 'script.module.dnspython': True}
+
+        def rpc(methode, params=None):
+            params = params or {}
+            if methode == 'Addons.GetAddonDetails':
+                etat = self.extensions.get(params['addonid'])
+                return {'addon': {'addonid': params['addonid'], 'enabled': etat}} if etat is not None else {}
+            if methode == 'Addons.SetAddonEnabled':
+                self.extensions[params['addonid']] = params['enabled']
+            if methode == 'Addons.GetAddons':
+                return {'addons': [{'addonid': a, 'dependencies': []} for a, e in self.extensions.items() if e]}
+            return {}
+        d.rpc, d.installe, d.changer_habillage = rpc, lambda a: True, lambda skin: True
+        d.place_libre, d.version_script = lambda c: 10 ** 12, lambda: '2.0.0'
+        for nom in ('installer_tout', 'franciser', 'regler_confort', 'relier_alkoflix', 'relier_vstream', 'noter_etat_avant',
+                    'nettoyer_paquets_installes'):
+            setattr(d, nom, lambda *a, **k: True)
+        d.choisir_fond = lambda redemander=True: None
+        d.telecharger_pack = lambda nom, formule, version: zipfile.ZipFile(io.BytesIO(self.packs[formule]))
+
+    def installer(self, cle):
+        self.choix = list(d.FORMULES).index(cle)
+        d.installer()
+
+    def test_coupure_apres_chaque_etape(self):
+        for etape in self.ETAPES:
+            with self.subTest(etape=etape):
+                for nom in self.noms:
+                    if nom not in ('ADDON_DATA', 'SAUVEGARDE', 'FICHIER_FORMULE', 'MARQUEUR_PACK', 'NOS_DONNEES'):
+                        setattr(d, nom, self.vrais[nom])
+                self.monde()
+                self.installer('full')
+                self.assertEqual(d.diagnostic(), [])
+                vraie = getattr(d, etape)
+
+                def coupe(*a, vraie=vraie, **k):
+                    vraie(*a, **k)
+                    raise Coupure()
+                setattr(d, etape, coupe)
+                with self.assertRaises(Coupure):
+                    self.installer('standard')
+                setattr(d, etape, vraie)
+                sys.modules['xbmc'].habillage = 'skin.estuary'   # redémarrage : le service reprend
+                if d.transaction_en_attente(d.ADDON_DATA):
+                    d.reprendre_au_demarrage()
+                sys.modules['xbmc'].habillage = SKIN
+                ecarts = d.diagnostic()
+                if ecarts:
+                    d.reparer()                                   # proposé par le menu
+                    self.assertEqual(d.diagnostic(), [], (etape, ecarts))
+                with open(self.perso) as f:
+                    self.assertIn('a@exemple.invalid', f.read())  # données personnelles jamais touchées
+
+    def test_dependance_utilisee_ailleurs_gardee(self):
+        self.installer('full')
+        vrai = d.rpc
+
+        def rpc(methode, params=None):
+            if methode == 'Addons.GetAddons':
+                return {'addons': [{'addonid': 'plugin.video.autre', 'dependencies': [{'addonid': 'script.module.dnspython', 'optional': False}]}]}
+            return vrai(methode, params)
+        d.rpc = rpc
+        self.installer('standard')
+        self.assertTrue(self.extensions['script.module.dnspython'])     # utilisé par une autre extension
+        self.assertFalse(self.extensions['plugin.video.vstream'])
+        self.assertEqual(d.diagnostic(), [])
+
+
 class Archives(unittest.TestCase):
     def setUp(self):
         self.vrais = (d.PAQUETS, d.rpc)
@@ -240,6 +344,56 @@ class Archives(unittest.TestCase):
     def test_seules_les_versions_installees_partent(self):
         self.assertEqual(d.nettoyer_paquets_installes(), 2000)
         self.assertEqual(sorted(os.listdir(d.PAQUETS)), ['inconnu.zip', 'notes.txt', 'skin.arctic.fuse.3-3.5.10.zip'])
+
+
+class Nettoyage(unittest.TestCase):
+    def setUp(self):
+        self.vrais = {n: getattr(d, n) for n in ('PAQUETS', 'PROFIL')}
+        racine = tempfile.mkdtemp(dir=SANDBOX)
+        d.PAQUETS, d.PROFIL = os.path.join(racine, 'packages'), os.path.join(racine, 'profil')
+        for chemin, taille in (('packages/a-1.0.zip', 3 * 1048576), ('profil/Thumbnails/0/x.jpg', 2 * 1048576),
+                               ('profil/Database/Textures13.db', 1048576), ('profil/addon_data/x/settings.xml', 100),
+                               ('profil/Database/MyVideos131.db', 500)):
+            os.makedirs(os.path.dirname(os.path.join(racine, chemin)), exist_ok=True)
+            with open(os.path.join(racine, chemin), 'wb') as f:
+                f.write(b'x' * taille)
+        self.racine, self.messages, self.cases = racine, [], None
+        sys.modules['xbmc'].commandes[:] = []
+
+    def tearDown(self):
+        for n, v in self.vrais.items():
+            setattr(d, n, v)
+
+    def dialogue(self, choix):
+        def multiselect(titre, lignes, preselect=()):
+            self.cases = (lignes, list(preselect))
+            return choix
+        d.dialog = types.SimpleNamespace(multiselect=multiselect, yesno=lambda *a: True, ok=lambda *a: self.messages.append(a[-1]))
+
+    def test_categories_estimees_vignettes_decochees(self):
+        self.dialogue(None)
+        d.nettoyer()
+        lignes, preselect = self.cases
+        self.assertIn('environ 3 Mo', lignes[0])
+        self.assertIn('Vignettes', lignes[2])
+        self.assertIn('environ 3 Mo', lignes[2])
+        self.assertEqual(preselect, [0, 1])       # vignettes facultatives
+
+    def test_archives_seulement_sans_fermer_kodi(self):
+        self.dialogue([0])
+        d.nettoyer()
+        self.assertEqual(os.listdir(d.PAQUETS), [])
+        self.assertTrue(os.path.exists(os.path.join(d.PROFIL, 'Database', 'Textures13.db')))
+        self.assertIn('3 Mo libérés', self.messages[-1])
+        self.assertNotIn('Quit', sys.modules['xbmc'].commandes)
+
+    def test_vignettes_choisies_puis_kodi_se_ferme_donnees_intactes(self):
+        self.dialogue([0, 2])
+        d.nettoyer()
+        self.assertFalse(os.path.exists(os.path.join(d.PROFIL, 'Database', 'Textures13.db')))
+        self.assertTrue(os.path.exists(os.path.join(d.PROFIL, 'Database', 'MyVideos131.db')))
+        self.assertTrue(os.path.exists(os.path.join(d.PROFIL, 'addon_data', 'x', 'settings.xml')))
+        self.assertIn('Quit', sys.modules['xbmc'].commandes)
 
 
 class Modules(unittest.TestCase):

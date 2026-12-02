@@ -10,24 +10,21 @@ from dp import telephone
 
 
 def enregistrer(catchup, champs):
-    """Saisie du téléphone (déjà déchiffrée) -> réglages de Catch-up TV. Un identifiant vide efface le compte ;
-    un mot de passe vide garde celui déjà enregistré."""
+    """Saisie du téléphone (déjà déchiffrée) -> identifiants (adresses) de Catch-up TV. Jamais de mot de passe par
+    le téléphone : il se saisit dans Kodi. Un champ vide ne change rien."""
     for _, cle in C.COMPTES:
         compte = (champs.get(cle + '.login') or '').strip()
-        mot_de_passe = champs.get(cle + '.password') or ''
         if compte and compte != catchup.getSetting(cle + '.login'):
             catchup.setSetting(cle + '.login', compte)
-        if mot_de_passe:
-            catchup.setSetting(cle + '.password', mot_de_passe)
-    return True, 'Enregistré sur ton appareil Kodi. Cette page va se fermer.'
+    return True, 'Enregistré sur ton appareil Kodi. Saisis maintenant les mots de passe avec la télécommande.'
 
 
 def par_telephone():
     catchup = xbmcaddon.Addon(C.CATCHUP)
-    telephone.saisir('Identifiants Catch-up TV',
-                     "Ils sont chiffrés sur ce téléphone puis enregistrés sur ton appareil Kodi, nulle part ailleurs. "
-                     "Laisse un champ vide pour ne rien changer.",
-                     'Saisis tes identifiants puis valide : la fenêtre se fermera.',
+    telephone.saisir('Adresses des comptes Catch-up TV',
+                     "Seulement les adresses (identifiants) : les mots de passe se saisissent dans Kodi, avec la "
+                     "télécommande. Laisse un champ vide pour ne rien changer.",
+                     'Saisis les adresses puis valide : la fenêtre se fermera.',
                      lambda: [(nom, cle, bool(catchup.getSetting(cle + '.login'))) for nom, cle in C.COMPTES],
                      lambda champs: enregistrer(catchup, champs))
 
@@ -39,7 +36,7 @@ def identifiants():
     catchup = xbmcaddon.Addon(C.CATCHUP)
     while True:
         lignes = ['%s : %s' % (nom, catchup.getSetting(cle + '.login') or 'non renseigné') for nom, cle in C.COMPTES]
-        lignes += ['Saisir depuis mon téléphone…', 'Tous les réglages de Catch-up TV…']
+        lignes += ['Saisir les adresses depuis mon téléphone…', 'Tous les réglages de Catch-up TV…']
         choix = kodi.dialog().select('Mes identifiants Catch-up TV', lignes)
         if choix < 0:
             return
