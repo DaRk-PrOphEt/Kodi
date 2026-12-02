@@ -1,0 +1,113 @@
+# DaRk-PrOphEt 2.0 — architecture du script
+
+Extension `script.dark-prophet2` (nouvel identifiant : aucune mise à jour possible depuis ou vers la 1.x,
+même si l'utilisateur retire un dépôt ; la 2.0 ne s'installe que sur un Kodi propre). Cible : Kodi 21.3 Omega
+avec Arctic Fuse 3. Un seul profil Kodi. Le catalogue 1.x (`repo/`, `packs/`, `tests/` à la racine) est gelé
+à la 1.17.8 et n'est jamais modifié par la 2.0.
+
+## Arborescence
+
+```
+v2/
+  script.dark-prophet2/          l'extension
+    addon.xml
+    default.py                   point d'entrée du menu et de la recherche (léger)
+    service.py                   point d'entrée du service (léger : n'importe pas l'interface graphique)
+    contexte.py                  menu contextuel « Chercher dans vStream » (Full)
+    resources/players/vstream.json
+    resources/lib/dp/            le code, en modules
+  tests/                         tests sans Kodi (faux modules xbmc*)
+  ARCHITECTURE.md
+```
+
+## Modules (`resources/lib/dp/`)
+
+| Module | Responsabilité | Importe Kodi |
+| --- | --- | --- |
+| `constantes` | identifiants, chemins, limites, textes partagés | xbmcvfs |
+| `kodi` | journal (sans secrets), JSON-RPC, attentes bornées, réglages de Kodi, changement d'habillage, dialogues (créés à la demande) | xbmc (+ xbmcgui à la demande) |
+| `formules` | définition déclarative des trois formules (Allégée, Standard, Full) et formule retenue | — |
+| `extensions` | catalogue des dépôts, installation des dépendances obligatoires et facultatives, attentes bornées, activation / désactivation selon la formule | xbmc |
+| `reglages` | réglages de Kodi et des extensions (français, confort, touches), état d'avant l'installation | xbmc, xbmcaddon |
+| `archives` | téléchargements bornés, validation des packs (chemins sûrs, tailles, liens, doublons), manifeste et empreintes | — |
+| `transactions` | remplacement transactionnel des dossiers d'habillage, reprise après coupure, contrôle de place | — |
+| `verrou` | verrou par opération (identifiant, /proc, battement) : Linux, Android, Windows | — |
+| `sauvegardes` | sauvegarde d'avant installation, restauration | — |
+| `packs` | application d'un pack (hors de l'habillage, transaction, sauvegarde), reprise au lancement et au démarrage | xbmc |
+| `interface` | menus Options, fonds, image « Plus », lecteurs TMDb Helper, retour à l'accueil | xbmc |
+| `listes` | rafraîchissement des rangées de reprise / favoris (service) | xbmc |
+| `stockage` | place nécessaire, nettoyage des archives de Kodi, « Nettoyer Kodi » | xbmc |
+| `telephone` | saisie depuis un téléphone : session unique et chiffrée de bout en bout, bornes, arrêt automatique | xbmc, xbmcgui |
+| `catchup` | identifiants Catch-up TV | xbmcaddon, xbmcgui |
+| `recherche` | recherche limitée au catalogue alkoFlix | xbmc, xbmcaddon |
+| `installation` | parcours « Installer / Mettre à jour / Réinitialiser » communs aux trois formules | tout ce qui précède |
+| `menu` | menu principal | — |
+
+Règle de code : un module appelle les autres par leur nom (`kodi.installe(...)`, `C.SAUVEGARDE`), jamais par
+`from x import y`. Ainsi un test qui remplace une fonction ou une constante la remplace pour tout le code.
+Les points d'entrée n'importent que ce dont ils ont besoin : le service n'importe ni `xbmcgui` ni l'installation.
+
+## Les trois formules
+
+Définies une seule fois (`formules.FORMULES`), lues par tout le reste : extensions à installer, pack à appliquer,
+composants propres à la Full, présence de rangées dynamiques. Aucune branche « si Full » dispersée dans le code.
+
+| | Allégée | Standard | Full |
+| --- | --- | --- | --- |
+| alkoFlix, Catch-up TV | oui | oui | oui |
+| rangées dynamiques | aucune | 1 par grande rubrique + reprise | comme Standard |
+| vStream, menu contextuel, DNS Python, TheIntroDB | non | non | oui |
+| surveillance des listes | non | oui (ciblée) | oui (ciblée) |
+
+Passer d'une formule à l'autre = « Mettre l'interface à jour » : pack de la formule choisie appliqué en transaction ;
+les composants propres à la Full sont désactivés hors Full (Kodi n'a pas de désinstallation par JSON-RPC).
+
+## Packs et manifeste
+
+Un pack = zip des dossiers d'habillage (`addon_data/skin.arctic.fuse.3`, `addon_data/script.skinvariables`) +
+`manifeste.json` : `format`, `formule`, `version_pack`, `script_min`, `fichiers` {chemin : sha256}. Refusé avant
+toute écriture si : format inconnu, formule différente de celle demandée, script trop ancien, fichier absent ou en
+trop, empreinte différente, plus toutes les règles 1.x (tailles, chemins, liens, doublons, CRC). Le générateur
+définitif est le lot 3 ; le lot 2 utilise des packs de travail fabriqués à l'atelier.
+
+## Transactions, verrou, sauvegardes (repris tels quels de la 1.17.8)
+
+Préparation dans `addon_data/script.dark-prophet2/transaction`, contrôle de l'inventaire, bascule notée sur disque,
+annulation rejouable, reprise au lancement et au démarrage (seulement hors d'Arctic Fuse 3). Verrou par opération
+avec preuve d'abandon (/proc, redémarrage) ou battement (Windows). Sauvegarde des dossiers d'habillage d'avant la
+première installation, restaurée par « Réinitialiser ». Les identifiants, favoris, progressions et réglages des
+extensions ne sont jamais dans un pack ni touchés par une transaction.
+
+## Rafraîchissement des rangées (`listes`)
+
+Remplace l'ancienne boucle qui rechargeait TOUTES les rangées dès qu'une date de fichier changeait (y compris au
+premier démarrage : 3-4 appels alkoFlix inutiles mesurés au lot 1).
+- Inactif en Allégée (aucune rangée dynamique).
+- État de référence = contenu (empreinte) des favoris et lectures d'alkoFlix et des favoris de Catch-up, lu en
+  lecture seule ; pendant la période de démarrage (90 s) la référence est mise à jour sans rafraîchir.
+- Une date de fichier qui change ne déclenche qu'une relecture du contenu ; seule une empreinte différente compte.
+- Changements regroupés (attente de 5 s de calme), jamais pendant une lecture, au plus un rafraîchissement par
+  30 s, au plus 6 par 10 min (protection contre les boucles), référence relue après chaque rafraîchissement.
+- Rafraîchissement ciblé : propriété `DarkProphet.Listes` de la fenêtre d'accueil, présente dans l'adresse des
+  seules rangées concernées (`&reload=$INFO[Window(Home).Property(DarkProphet.Listes)]`) ; les autres rangées
+  ne sont pas rechargées.
+- Coût au repos : un `stat` de 4 fichiers toutes les 5 s, aucune requête à l'interface.
+
+## Saisie par téléphone (`telephone`)
+
+Serveur lancé seulement pendant la fenêtre de saisie, arrêté à sa fermeture et au plus tard après 10 min.
+Adresse = jeton aléatoire de 128 bits (module `secrets`) ; une seule session ; 5 essais erronés → arrêt ;
+requêtes bornées (16 Ko), délai de lecture 10 s par connexion, serveur à fils (une connexion lente ne bloque rien),
+écoute sur l'adresse du réseau local seulement. Les identifiants déjà enregistrés ne sont jamais renvoyés dans la page.
+Chiffrement de bout en bout : la clé (256 bits) est dans le fragment `#` de l'adresse du QR code, que le navigateur
+n'envoie jamais ; la page chiffre la saisie (SHA-256 en mode compteur + HMAC-SHA256, implémentés en JavaScript
+car WebCrypto est indisponible en HTTP) ; le script vérifie le HMAC puis déchiffre. Protège contre l'écoute du
+Wi-Fi ; ne protège PAS contre un attaquant actif sur le réseau local capable de modifier la page servie en HTTP
+(limite documentée). Aucun secret n'est journalisé.
+
+## Stockage et mesures
+
+- Archives de Kodi (`addons/packages`) : après une installation réussie, les zips des versions installées sont
+  supprimés (Kodi les retélécharge si besoin) ; au démarrage, ceux de plus d'un jour comme avant. Jamais de
+  nettoyage global des caches.
+- Mesures : `kodi.chrono()` journalise en niveau débogage la durée des étapes et des imports du service.

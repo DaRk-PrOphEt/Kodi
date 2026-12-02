@@ -78,12 +78,9 @@ NOMS.update({'repository.jurialmunkey': "le dépôt d'Arctic Fuse 3", 'repositor
 FACULTATIFS = (LANGUE, SONS, ICONES, SAISIE, FLUX, YOUTUBE, UPNEXT, INTRO, DNS, 'repository.tidb.repo')
 
 PACKS_URL = 'https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/packs/'
-# Depuis la 1.18 : un seul profil, Catch-up TV compris. Noms distincts des packs d'avant, que les
-# versions déjà installées continuent de lire tant qu'elles ne sont pas mises à jour.
-PACK_ALKOFLIX = 'arctic-fuse-3-unique.zip'
+PACK_ALKOFLIX = 'arctic-fuse-3.zip'
 # Même interface avec moins de rangées par page, pour les boîtiers modestes.
-PACK_LEGER = 'arctic-fuse-3-unique-leger.zip'
-# Ancien profil « Catch-up TV » (installations d'avant la 1.18, gardé tel quel).
+PACK_LEGER = 'arctic-fuse-3-leger.zip'
 PACK_CATCHUP = 'arctic-fuse-3-catchup.zip'
 # Limites d'un pack : les vrais font environ 12 Ko compressés, 45 Ko décompressés, 14 fichiers.
 # Large marge, mais un fichier détourné ne peut pas saturer la mémoire ni le stockage d'un boîtier modeste.
@@ -124,10 +121,6 @@ RESTES_JETON = (os.path.join(MAITRE, 'addon_data', 'script.dark-prophet', 'jeton
 # Interface choisie à l'installation (« complet » ou « leger »), pour que la
 # mise à jour ne repose pas la question.
 FICHIER_INTERFACE = os.path.join(MAITRE, 'addon_data', 'script.dark-prophet', 'interface')
-# Passage d'une installation à deux profils au profil unique : la date, et l'interface du profil
-# principal juste avant, que « Revenir aux deux profils » remet. L'ancien profil n'est jamais touché.
-FICHIER_PROFIL_UNIQUE = os.path.join(MAITRE, 'addon_data', 'script.dark-prophet', 'profil_unique.json')
-SAUVEGARDE_DEUX_PROFILS = os.path.join(MAITRE, 'addon_data', 'script.dark-prophet', 'avant-profil-unique')
 
 # Fonds d'écran proposés pour le profil alkoFlix (une image fixe : aucun effet sur la fluidité).
 FONDS = (('Rouge', 'alkoflix-rouge.jpg'), ('Bleu', 'alkoflix-bleu.jpg'))
@@ -214,7 +207,10 @@ TEMOINS_LISTES = (os.path.join(ADDON_DATA, CATCHUP, 'favourites.json'),
                   os.path.join(ADDON_DATA, ALKOFLIX, 'watched.db'))
 
 # Écran « Profils » de Kodi : identifiants fixés par Kodi, les mêmes dans tous les habillages.
+LISTE_PROFILS = 2
 BOUTON_ECRAN_CHOIX = 4
+BOUTON_OK_DOSSIER = 413
+BOUTON_OK_REGLAGES = 28
 BOUTON_OUI = 11
 BOUTON_NON = 10
 
@@ -1333,9 +1329,8 @@ def sauvegarder_actuel():
         _sauvegarder(garde)
 
 
-def _sauvegarder(garde=lambda: None, cible=None):
-    cible = cible or SAUVEGARDE
-    provisoire = cible + '.tmp'
+def _sauvegarder(garde=lambda: None):
+    provisoire = SAUVEGARDE + '.tmp'
     try:
         shutil.rmtree(provisoire, ignore_errors=True)
         verifier_place(ADDON_DATA, taille_dossiers(ADDON_DATA))
@@ -1351,8 +1346,8 @@ def _sauvegarder(garde=lambda: None, cible=None):
         for relatif in attendu:
             forcer_ecriture(os.path.join(provisoire, *relatif.split('/')))
         garde()
-        os.replace(provisoire, cible)
-        forcer_ecriture(os.path.dirname(cible))
+        os.replace(provisoire, SAUVEGARDE)
+        forcer_ecriture(os.path.dirname(SAUVEGARDE))
     except OSError as erreur:
         log('sauvegarde impossible : %r' % erreur)
         shutil.rmtree(provisoire, ignore_errors=True)
@@ -1360,19 +1355,18 @@ def _sauvegarder(garde=lambda: None, cible=None):
                               "Rien n'a été modifié." % cause(erreur))
 
 
-def remettre_sauvegarde(source=None):
-    """Remet les réglages d'habillage sauvegardés dans `source` (par défaut ceux d'avant la
-    première installation ; voir remplacer_dossiers). La sauvegarde est copiée, jamais
-    déplacée : elle reste intacte si la remise échoue. Lève PackNonApplique dans ce cas."""
-    source = source or SAUVEGARDE
+def remettre_sauvegarde():
+    """Remet les réglages d'habillage d'avant la première installation (voir
+    remplacer_dossiers). La sauvegarde est copiée, jamais déplacée : elle reste
+    intacte si la remise échoue. Lève PackNonApplique dans ce cas."""
     attendu = {}
     try:
         for dossier in DOSSIERS:
             attendu.update({dossier + '/' + relatif: taille
-                            for relatif, taille in inventaire(os.path.join(source, dossier)).items()})
+                            for relatif, taille in inventaire(os.path.join(SAUVEGARDE, dossier)).items()})
         # Une sauvegarde d'avant la 1.17.7 n'a jamais été vérifiée : on refuse au moins
         # de remettre des réglages d'habillage illisibles.
-        reglages = os.path.join(source, SKIN, 'settings.xml')
+        reglages = os.path.join(SAUVEGARDE, SKIN, 'settings.xml')
         if os.path.isfile(reglages):
             ElementTree.parse(reglages)
     except (OSError, ElementTree.ParseError) as erreur:
@@ -1382,9 +1376,9 @@ def remettre_sauvegarde(source=None):
 
     def preparer(nouveau):
         for dossier in DOSSIERS:
-            origine = os.path.join(source, dossier)
-            if os.path.isdir(origine):
-                shutil.copytree(origine, os.path.join(nouveau, dossier), dirs_exist_ok=True)
+            source = os.path.join(SAUVEGARDE, dossier)
+            if os.path.isdir(source):
+                shutil.copytree(source, os.path.join(nouveau, dossier), dirs_exist_ok=True)
         for relatif in attendu:
             forcer_ecriture(os.path.join(nouveau, *relatif.split('/')))
 
@@ -1448,17 +1442,14 @@ def reprendre_au_demarrage():
         log('reprise impossible ou reportée : %s' % erreur)
 
 
-def appliquer_ici(archive, fond=None, bouton_catchup=None, vstream=None, avant=None):
+def appliquer_ici(archive, fond=None, bouton_catchup=None, vstream=None):
     """Applique un pack au profil ouvert et active l'habillage.
     bouton_catchup, vstream : True ou False pour ajuster le bouton Catch-up TV du
-    menu Options et les rubriques de l'accueil (profil alkoFlix seulement).
-    avant : à faire hors de l'habillage juste avant (sauvegarde du passage au profil unique)."""
+    menu Options et les rubriques de l'accueil (profil alkoFlix seulement)."""
     if archive is None:
         return changer_habillage(SKIN)
 
     def appliquer():
-        if avant:
-            avant()
         sauvegarder_actuel()
         log('%s fichiers écrits' % ecrire_pack(archive, ADDON_DATA))
         if fond:
@@ -1752,6 +1743,109 @@ def ouvrir_ecran_profils():
     return False
 
 
+def ouvrir_liste_des_profils(position):
+    """Ouvre l'écran Profils de Kodi et se place sur une case de la liste."""
+    if not ouvrir_ecran_profils():
+        return False
+    # Selon l'habillage, la liste n'apparaît qu'une fois son onglet choisi.
+    for touche in ('Down', 'Down', 'Right', 'Up', 'Left', 'Down'):
+        if xbmc.getCondVisibility('Control.IsVisible(%d)' % LISTE_PROFILS):
+            break
+        xbmc.executebuiltin('Action(%s)' % touche)
+        xbmc.sleep(400)
+    # En deux temps : certains habillages placent la sélection sans donner la main à la liste.
+    xbmc.executebuiltin('SetFocus(%d)' % LISTE_PROFILS)
+    xbmc.sleep(400)
+    xbmc.executebuiltin('SetFocus(%d,%d,absolute)' % (LISTE_PROFILS, position))
+    xbmc.sleep(500)
+    return (xbmc.getCondVisibility('Control.HasFocus(%d)' % LISTE_PROFILS)
+            and xbmc.getInfoLabel('Container(%d).CurrentItem' % LISTE_PROFILS) == str(position + 1))
+
+
+def attendre_fenetre(nom, secondes):
+    """Attend une fenêtre de Kodi en répondant Non aux questions qui
+    s'intercalent (Arctic Fuse 3 propose par exemple d'installer une
+    extension de saisie automatique dès qu'un clavier s'ouvre)."""
+    moniteur = xbmc.Monitor()
+    for _ in range(secondes * 4):
+        if xbmc.getCondVisibility('Window.IsVisible(%s)' % nom):
+            return True
+        refuser_question()
+        if moniteur.waitForAbort(0.25):
+            return False
+    return False
+
+
+def refuser_question():
+    if xbmc.getCondVisibility('Window.IsVisible(yesnodialog)'):
+        xbmc.executebuiltin('SendClick(%d)' % BOUTON_NON)
+        xbmc.sleep(600)
+
+
+def saisir(texte):
+    """Remplit et valide le clavier de Kodi."""
+    if not attendre_fenetre('virtualkeyboard', 10):
+        log('clavier : pas ouvert')
+        return False
+    for _ in range(3):
+        # Le clavier n'accepte le texte qu'une fois son animation d'ouverture finie.
+        xbmc.sleep(1000)
+        refuser_question()
+        rpc('Input.SendText', {'text': texte, 'done': True})
+        xbmc.sleep(700)
+        refuser_question()
+        if not xbmc.getCondVisibility('Window.IsVisible(virtualkeyboard)'):
+            return True
+    log('clavier : texte refusé')
+    return False
+
+
+def creer_profil(nom):
+    """Pilote l'écran « Ajouter un profil » de Kodi : il n'existe pas de
+    commande pour créer un profil, et Kodi réécrit profiles.xml en se fermant."""
+    if nom in profils():
+        return True
+    if not ouvrir_liste_des_profils(len(profils())):
+        log('profil : liste des profils inaccessible')
+        return False
+    xbmc.executebuiltin('Action(Select)')
+    if not saisir(nom):
+        return False
+    if attendre_fenetre('filebrowser', 10):
+        xbmc.sleep(500)
+        xbmc.executebuiltin('SendClick(%d)' % BOUTON_OK_DOSSIER)
+    if not attendre_fenetre('profilesettings', 10):
+        log('profil : fenêtre de réglages pas ouverte')
+        return False
+    xbmc.sleep(500)
+    xbmc.executebuiltin('SendClick(%d)' % BOUTON_OK_REGLAGES)
+    # « Copier les réglages / les sources du profil principal ? » : oui aux deux.
+    for _ in range(3):
+        if not attendre('Window.IsVisible(yesnodialog)', 4):
+            break
+        xbmc.sleep(400)
+        xbmc.executebuiltin('SendClick(%d)' % BOUTON_OUI)
+        xbmc.sleep(800)
+    return nom in profils()
+
+
+def renommer_profil_principal(nom):
+    if profils()[:1] == [nom]:
+        return True
+    if not ouvrir_liste_des_profils(0):
+        return False
+    xbmc.executebuiltin('Action(Select)')
+    if not attendre_fenetre('profilesettings', 10):
+        return False
+    xbmc.sleep(500)
+    # Le nom est la première ligne, déjà sélectionnée à l'ouverture.
+    xbmc.executebuiltin('Action(Select)')
+    saisi = saisir(nom)
+    xbmc.executebuiltin('SendClick(%d)' % BOUTON_OK_REGLAGES)
+    xbmc.sleep(800)
+    return saisi and profils()[:1] == [nom]
+
+
 def activer_ecran_de_choix():
     if xbmc.getCondVisibility('System.HasLoginScreen'):
         return True
@@ -1760,6 +1854,46 @@ def activer_ecran_de_choix():
     xbmc.executebuiltin('SendClick(%d)' % BOUTON_ECRAN_CHOIX)
     xbmc.sleep(800)
     return xbmc.getCondVisibility('System.HasLoginScreen')
+
+
+def poser_logos():
+    """Donne à chaque profil le logo de son extension sur l'écran de choix, et
+    son nom au profil principal.
+    Kodi n'a aucune commande pour l'image d'un profil et réécrit profiles.xml
+    en se fermant : on inscrit donc les logos dans le fichier, puis on le
+    protège en écriture. Au démarrage suivant Kodi le relit, et service.py
+    lève la protection. Renvoie True si un logo a été posé."""
+    try:
+        arbre = ElementTree.parse(FICHIER_PROFILS)
+        change = False
+        profils_connus = list(arbre.getroot().iter('profile'))
+        avec_catchup = any(profil.findtext('name') == PROFIL_CATCHUP for profil in profils_connus)
+        for profil in profils_connus:
+            principal = profil.findtext('id') == '0'
+            nom = profil.find('name')
+            # Le profil principal prend son nom ici aussi : le renommage par l'écran des profils
+            # échoue sur certains appareils, et ce fichier est de toute façon relu au redémarrage.
+            if principal and avec_catchup and nom is not None and nom.text != PROFIL_ALKOFLIX:
+                nom.text = PROFIL_ALKOFLIX
+                change = True
+            logo = LOGOS[PROFIL_ALKOFLIX] if principal and avec_catchup else LOGOS.get(profil.findtext('name'))
+            vignette = profil.find('thumbnail')
+            # On ne remplace pas une image que quelqu'un a choisie.
+            if logo and vignette is not None and not (vignette.text or '').strip():
+                vignette.text = logo
+                change = True
+        if not change:
+            return False
+        os.chmod(FICHIER_PROFILS, 0o644)
+        arbre.write(FICHIER_PROFILS, encoding='utf-8')
+        os.chmod(FICHIER_PROFILS, 0o444)
+        os.makedirs(os.path.dirname(VERROU_PROFILS), exist_ok=True)
+        with open(VERROU_PROFILS, 'w') as sortie:
+            sortie.write(str(os.getpid()))
+        return True
+    except (OSError, ElementTree.ParseError) as erreur:
+        log('logos : %r' % erreur)
+        return False
 
 
 def lever_verrou_profils():
@@ -1784,6 +1918,42 @@ def lever_verrou_profils():
         log('verrou des profils : %r' % erreur)
 
 
+def copier_extensions_actives(dossier):
+    """Un profil neuf démarre avec toutes les extensions désactivées : on lui
+    donne la liste du profil principal (habillage, Catch-up TV, ce script…)."""
+    cible = os.path.join(dossier, 'Database')
+    os.makedirs(cible, exist_ok=True)
+    for base in glob.glob(os.path.join(MAITRE, 'Database', 'Addons*.db')):
+        copie = os.path.join(cible, os.path.basename(base))
+        if os.path.exists(copie):
+            os.remove(copie)
+        source, sortie = sqlite3.connect(base), sqlite3.connect(copie)
+        try:
+            with sortie:
+                source.backup(sortie)
+        finally:
+            source.close()
+            sortie.close()
+
+
+def choisir_habillage_du_profil(dossier):
+    """Le profil reprend les réglages généraux du principal ; on s'assure
+    seulement que son habillage est bien Arctic Fuse 3."""
+    fichier = os.path.join(dossier, 'guisettings.xml')
+    if not os.path.isfile(fichier):
+        shutil.copy(os.path.join(MAITRE, 'guisettings.xml'), fichier)
+    ecrire_reglages(fichier, {'lookandfeel.skin': SKIN})
+
+
+GUIDE_PROFIL = (
+    "Kodi n'a pas pu créer le profil tout seul. À faire à la main :[CR]"
+    "1. Paramètres > Profils > Profils > Ajouter un profil[CR]"
+    "2. Nom : %s, puis OK deux fois[CR]"
+    "3. Réponds « Copier » aux deux questions[CR]"
+    "4. Relance ensuite cette formule." % PROFIL_CATCHUP
+)
+
+
 # --- Les deux formules ------------------------------------------------------
 
 def formule_alkoflix():
@@ -1794,9 +1964,7 @@ def formule_alkoflix():
         if dialog.yesno(TITRE, "Installer alkoFlix avec l'habillage d'origine de Kodi (Estuary) ?[CR]Kodi passera en français. L'habillage actuel sera remplacé (« Réinitialiser les réglages » le remet)."):
             formule_extra()
         return
-    if not dialog.yesno(TITRE, "Installer Arctic Fuse 3, alkoFlix et Catch-up TV avec la configuration de DaRk-PrOphEt ?[CR]Tout est dans un seul profil. Kodi passera en français. Les réglages actuels de cet habillage seront remplacés (« Réinitialiser les réglages » les remet)."):
-        return
-    if not accepter_profil_unique():
+    if not dialog.yesno(TITRE, "Installer Arctic Fuse 3 et alkoFlix avec la configuration de DaRk-PrOphEt ?[CR]Kodi passera en français. Les réglages actuels de cet habillage seront remplacés (« Réinitialiser les réglages » les remet)."):
         return
     suite = controler_place(extra_possible=True)
     if suite != 'continuer':
@@ -1804,7 +1972,7 @@ def formule_alkoflix():
             formule_extra()
         return
     noter_etat_avant()
-    if not installer_tout((LANGUE, SONS, SAISIE, SKIN, ALKOFLIX, ICONES, CATCHUP) + ((VSTREAM, DNS, INTRO) if version == 'full' else ()) + (FLUX, YOUTUBE, UPNEXT)):
+    if not installer_tout((LANGUE, SONS, SAISIE, SKIN, ALKOFLIX, ICONES) + ((VSTREAM, DNS, INTRO) if version == 'full' else ()) + (FLUX, YOUTUBE, UPNEXT)):
         # Jamais de bascule d'office : on propose l'Extra-Light, qui n'a pas besoin d'Arctic Fuse 3.
         if not installe(SKIN) and dialog.yesno(TITRE, "Installer plutôt la version Extra-Light ?[CR]alkoFlix avec l'habillage d'origine de Kodi (Estuary), sans Arctic Fuse 3."):
             formule_extra()
@@ -1815,14 +1983,12 @@ def formule_alkoflix():
     relier_vstream(version == 'full')
     poser_images_habillage()
     archive = telecharger_pack_alkoflix(version)
-    actif = appliquer_ici(archive, choisir_fond(), False, version == 'full', preparer_profil_unique)
-    regroupe = terminer_profil_unique() if archive is not None else None
-    if not actif:
+    if not appliquer_ici(archive, choisir_fond(), PROFIL_CATCHUP in profils(), version == 'full'):
         dialog.ok(TITRE, "Réglages copiés, mais l'habillage n'a pas pu être activé.[CR]Active Arctic Fuse 3 dans Paramètres > Interface.")
     elif archive is None:
         annoncer("Arctic Fuse 3 et alkoFlix sont installés.[CR]La configuration n'est pas encore publiée : l'habillage garde ses réglages.")
     else:
-        annoncer("C'est installé." + MESSAGE_REGROUPEMENT.get(regroupe, "[CR]Si des menus manquent, redémarre Kodi une fois."))
+        annoncer("C'est installé.[CR]Si des menus manquent, redémarre Kodi une fois.")
 
 
 _CATALOGUE = 'plugin://plugin.video.alkoflix/?name=%s&iconImage=%s&mode=catalogue.alkopaste_%s'
@@ -1873,162 +2039,128 @@ def formule_extra():
     annoncer("C'est installé.[CR]Les catégories d'alkoFlix sont dans « Favoris » de l'accueil, et alkoFlix dans « Extensions ».")
 
 
-def mettre_a_jour():
-    """Pour qui a déjà tout installé : repose la dernière interface publiée et installe ce que
-    les versions récentes ont ajouté (Catch-up TV dans le même profil depuis la 1.18, icônes,
-    suggestions du clavier, YouTube…). Une installation à deux profils passe au profil unique,
-    avec l'accord de l'utilisateur ; l'ancien profil « Catch-up TV » n'est pas touché."""
-    if not dialog.yesno(TITRE, "Mettre l'interface à jour ?[CR]Les réglages actuels de l'habillage seront remplacés par la dernière version (« Réinitialiser les réglages » les remet)."):
+def formule_catchup():
+    if not dialog.yesno(TITRE, "Installer Arctic Fuse 3, alkoFlix et Catch-up TV ?[CR]Au démarrage, Kodi proposera deux entrées : « %s » et « %s ».[CR]Kodi passera en français. Les réglages actuels de l'habillage seront remplacés (« Réinitialiser les réglages » les remet)." % (PROFIL_ALKOFLIX, PROFIL_CATCHUP)):
         return
-    if not accepter_profil_unique():
+    version = choisir_version(avec_extra=False)
+    if not version:
+        return
+    if controler_place(extra_possible=False) != 'continuer':
+        return
+    noter_etat_avant()
+    if not installer_tout((LANGUE, SONS, SAISIE, SKIN, ALKOFLIX, ICONES, CATCHUP) + ((VSTREAM, DNS, INTRO) if version == 'full' else ()) + (FLUX, YOUTUBE, UPNEXT)):
+        return
+    franciser()
+    regler_confort()
+    pack_alkoflix = telecharger_pack_alkoflix(version)
+    pack_catchup = telecharger_pack(PACK_CATCHUP, muet=True) or pack_alkoflix
+    relier_alkoflix()
+    relier_vstream(version == 'full')
+    poser_images_habillage()
+    if not appliquer_ici(pack_alkoflix, choisir_fond(), True, version == 'full'):
+        dialog.ok(TITRE, "L'habillage n'a pas pu être activé.[CR]Active Arctic Fuse 3 dans Paramètres > Interface, puis relance.")
+        return
+    preparer_profil_catchup(pack_catchup)
+
+
+def mettre_a_jour():
+    """Pour qui a déjà tout installé : repose la dernière interface publiée
+    sur chaque profil et installe ce que les versions récentes ont ajouté
+    (icônes, suggestions du clavier, clavier français, YouTube, touche Retour…)."""
+    if not dialog.yesno(TITRE, "Mettre l'interface à jour ?[CR]Les réglages actuels de l'habillage seront remplacés par la dernière version (« Réinitialiser les réglages » les remet)."):
         return
     # La question est reposée, partant de la version actuelle : c'est par ici qu'on passe
     # d'une version à l'autre (de la Base à la Full par exemple) sans tout réinstaller.
     version = choisir_version(avec_extra=False)
     if not version:
         return
-    if not installer_tout((LANGUE, SONS, SAISIE, ICONES, CATCHUP) + ((VSTREAM, DNS, INTRO) if version == 'full' else ()) + (FLUX, YOUTUBE, UPNEXT)):
+    if not installer_tout((LANGUE, SONS, SAISIE, ICONES) + ((VSTREAM, DNS, INTRO) if version == 'full' else ()) + (FLUX, YOUTUBE, UPNEXT)):
         return
     franciser()
-    regler_confort()
+    regler_confort(dossier_du_profil(PROFIL_CATCHUP) if PROFIL_CATCHUP in profils() else None)
     archive = telecharger_pack_alkoflix(version)
     if archive is None:
         return
+    logos = False
+    if PROFIL_CATCHUP in profils():
+        dossier = dossier_du_profil(PROFIL_CATCHUP)
+        copier_extensions_actives(dossier)
+        ecrire_pack(telecharger_pack(PACK_CATCHUP, muet=True) or archive, os.path.join(dossier, 'addon_data'))
+        ajuster_menu_options(racine=os.path.join(dossier, 'addon_data'))
+        fond = telecharger_fond(FOND_CATCHUP)
+        if fond:
+            poser_fond(fond, os.path.join(dossier, 'addon_data'))
+        logos = poser_logos()
     relier_alkoflix()
     relier_vstream(version == 'full')
     poser_images_habillage()
-    actif = appliquer_ici(archive, choisir_fond(redemander=False), False, version == 'full', preparer_profil_unique)
-    regroupe = terminer_profil_unique()
+    try:
+        actif = appliquer_ici(archive, choisir_fond(redemander=False), PROFIL_CATCHUP in profils(), version == 'full')
+    except PackNonApplique as erreur:
+        if PROFIL_CATCHUP in profils():
+            raise PackNonApplique("%s[CR]Le profil « %s », lui, est déjà à jour : relance la mise à jour pour finir." % (erreur, PROFIL_CATCHUP))
+        raise
     if actif:
-        annoncer("L'interface est à jour." + MESSAGE_REGROUPEMENT.get(regroupe, "[CR]Si des menus manquent, redémarre Kodi une fois."))
+        if logos:
+            annoncer("L'interface est à jour.[CR]Redémarre Kodi : les profils auront leur logo sur l'écran de choix.")
+        else:
+            annoncer("L'interface est à jour.[CR]Si des menus manquent, redémarre Kodi une fois.")
     else:
         dialog.ok(TITRE, "Réglages copiés, mais l'habillage n'a pas pu être activé.[CR]Active Arctic Fuse 3 dans Paramètres > Interface.")
 
 
-# --- Profil unique (1.18) -----------------------------------------------------
-# Les installations d'avant avaient un second profil « Catch-up TV » et un écran de choix au
-# démarrage. Catch-up TV rejoint le profil alkoFlix ; l'ancien profil reste intact et
-# sélectionnable (Paramètres > Profils), jamais supprimé par ce passage.
-
-MESSAGE_REGROUPEMENT = {
-    True: "[CR]Catch-up TV est maintenant dans ce profil (rubrique « TV & Replay »). Redémarre Kodi : "
-          "il s'ouvrira directement, sans écran de choix. L'ancien profil « %s » est gardé tel quel." % PROFIL_CATCHUP,
-    False: "[CR]Catch-up TV est maintenant dans ce profil, mais l'écran de choix n'a pas pu être retiré : "
-           "Paramètres > Profils > Général, désactive « Afficher l'écran de connexion au démarrage ».",
-}
-
-
-def profil_unique_en_place():
-    return os.path.isfile(FICHIER_PROFIL_UNIQUE)
-
-
-def deux_profils():
-    """Installation d'avant la 1.18 pas encore regroupée."""
-    return PROFIL_CATCHUP in profils() and not profil_unique_en_place()
-
-
-def accepter_profil_unique():
-    if not deux_profils():
-        return True
-    return dialog.yesno(TITRE, "Catch-up TV rejoint le profil « %s » : plus d'écran de choix ni de changement de profil.[CR]"
-                               "Le profil « %s » est gardé tel quel, et « Revenir aux deux profils » remettra l'interface "
-                               "actuelle. Continuer ?" % (PROFIL_ALKOFLIX, PROFIL_CATCHUP))
-
-
-def preparer_profil_unique():
-    """Hors de l'habillage, avant d'écrire le nouveau pack : copie de l'interface actuelle du profil
-    principal (une seule fois, c'est l'état « deux profils ») et réglages Catch-up de l'ancien
-    profil recopiés sans rien écraser. Lève PackNonApplique si la copie échoue : rien n'est remplacé."""
-    if not deux_profils():
+def ajouter_catchup():
+    """Pour qui a pris la formule alkoFlix et change d'avis : ajoute Catch-up TV
+    et son profil sans toucher aux réglages du profil ouvert."""
+    if not dialog.yesno(TITRE, "Ajouter Catch-up TV ?[CR]Au démarrage, Kodi proposera deux entrées : « %s » et « %s ».[CR]Tes réglages actuels ne sont pas modifiés." % (PROFIL_ALKOFLIX, PROFIL_CATCHUP)):
         return
-    if not os.path.isdir(SAUVEGARDE_DEUX_PROFILS):
-        with verrou(ADDON_DATA) as garde:
-            _sauvegarder(garde, SAUVEGARDE_DEUX_PROFILS)
-    copier_reglages_catchup()
+    if not installer_tout((CATCHUP, FLUX)):
+        return
+    hors_de_l_habillage(lambda: ajuster_menu_options(True))   # pose aussi le raccourci vers ce script
+    preparer_profil_catchup(telecharger_pack(PACK_CATCHUP, muet=True) or telecharger_pack(PACK_ALKOFLIX, muet=True))
 
 
-def copier_reglages_catchup():
-    """Identifiants et réglages de Catch-up TV de l'ancien profil vers le profil principal, seulement
-    là où le principal n'a rien (jamais d'écrasement) ; ses autres fichiers (favoris…) seulement s'ils
-    manquent. Renvoie le nombre de réglages et de fichiers repris."""
+def preparer_profil_catchup(pack):
+    """Crée le profil Catch-up TV avec son pack, renomme le profil principal et
+    active l'écran de choix. Tant que la configuration Catch-up TV n'est pas
+    publiée, `pack` est celle d'alkoFlix : même allure, à alléger ensuite."""
+    attendre_le_calme()
+    if not insister(creer_profil, PROFIL_CATCHUP):
+        retour_accueil()
+        dialog.ok(TITRE, GUIDE_PROFIL)
+        xbmc.executebuiltin('ActivateWindow(profiles)')
+        return
     dossier = dossier_du_profil(PROFIL_CATCHUP)
-    if not dossier:
-        log('Catch-up TV : dossier de l\'ancien profil introuvable, rien à reprendre')
-        return 0
-    source = os.path.join(dossier, 'addon_data', CATCHUP)
-    cible = os.path.join(MAITRE, 'addon_data', CATCHUP)
-    if not os.path.isdir(source):
-        return 0
-    repris = 0
-    try:
-        reglages = [(e.get('id'), e.text or '') for e in ElementTree.parse(os.path.join(source, 'settings.xml')).iter('setting')
-                    if e.get('id') and (e.text or '') and e.get('default') != 'true']
-    except (OSError, ElementTree.ParseError):
-        reglages = []
-    if reglages:
-        addon = xbmcaddon.Addon(CATCHUP)   # par Kodi : il garde ses réglages en mémoire et les réécrit
-        for cle, valeur in reglages:
-            if not addon.getSetting(cle):
-                addon.setSetting(cle, valeur)
-                repris += 1
-    for dossier, _, fichiers in os.walk(source):
-        for nom in fichiers:
-            relatif = os.path.relpath(os.path.join(dossier, nom), source)
-            destination = os.path.join(cible, relatif)
-            if nom == 'settings.xml' and dossier == source or os.path.exists(destination):
-                continue
-            try:
-                os.makedirs(os.path.dirname(destination), exist_ok=True)
-                shutil.copy2(os.path.join(dossier, nom), destination)
-                repris += 1
-            except OSError as erreur:
-                log('Catch-up TV : %s non recopié (%r)' % (relatif, erreur))
-    log('Catch-up TV : %d réglages et fichiers repris de l\'ancien profil' % repris)
-    return repris
+    copier_extensions_actives(dossier)
+    choisir_habillage_du_profil(dossier)
+    regler_confort(dossier)
+    conseil = ''
+    if pack is not None:
+        try:
+            ecrire_pack(pack, os.path.join(dossier, 'addon_data'))
+        except PackNonApplique as erreur:
+            log('profil Catch-up TV : %s' % erreur)
+            conseil = ("[CR]La configuration du profil « %s » n'a pas pu être écrite : ouvre ce profil, "
+                       "puis DaRk-PrOphEt > « Remettre la configuration Catch-up TV »." % PROFIL_CATCHUP)
+        else:
+            ajuster_menu_options(racine=os.path.join(dossier, 'addon_data'))
+            fond = telecharger_fond(FOND_CATCHUP)
+            if fond:
+                poser_fond(fond, os.path.join(dossier, 'addon_data'))
 
-
-def desactiver_ecran_de_choix():
-    if not xbmc.getCondVisibility('System.HasLoginScreen'):
-        return True
-    if not ouvrir_ecran_profils():
-        return False
-    xbmc.executebuiltin('SendClick(%d)' % BOUTON_ECRAN_CHOIX)
-    xbmc.sleep(800)
-    return not xbmc.getCondVisibility('System.HasLoginScreen')
-
-
-def terminer_profil_unique():
-    """Après un pack posé : None s'il n'y avait pas de regroupement à faire, sinon True ou False selon
-    que l'écran de choix a pu être retiré. Le regroupement est noté dans tous les cas (le retour reste possible)."""
-    if not deux_profils() or not os.path.isdir(SAUVEGARDE_DEUX_PROFILS):
-        return None
-    with open(FICHIER_PROFIL_UNIQUE, 'w', encoding='utf-8') as sortie:
-        json.dump({'date': time.strftime('%Y-%m-%d %H:%M:%S'), 'profil': PROFIL_CATCHUP}, sortie)
-    ecran = insister(desactiver_ecran_de_choix)
-    retour_accueil()
-    return ecran
-
-
-def revenir_aux_deux_profils():
-    """Remet l'interface du profil principal d'avant le regroupement et l'écran de choix. Rien d'autre :
-    les favoris, reprises et identifiants (de l'un et l'autre profil) ne sont pas touchés."""
-    if not dialog.yesno(TITRE, "Revenir aux deux profils « %s » et « %s » ?[CR]L'interface d'avant le regroupement est remise et "
-                               "l'écran de choix revient. Favoris, reprises et identifiants ne sont pas touchés." % (PROFIL_ALKOFLIX, PROFIL_CATCHUP)):
-        return
-    if not os.path.isdir(SAUVEGARDE_DEUX_PROFILS):
-        dialog.ok(TITRE, "L'interface d'avant le regroupement est introuvable : rien n'a été modifié.")
-        return
-    actif = hors_de_l_habillage(lambda: remettre_sauvegarde(SAUVEGARDE_DEUX_PROFILS))
+    renomme = insister(renommer_profil_principal, PROFIL_ALKOFLIX)
     ecran = insister(activer_ecran_de_choix)
     retour_accueil()
+    poser_logos()   # en dernier : ensuite Kodi ne peut plus enregistrer ses profils jusqu'au redémarrage
+    restes = []
+    if not renomme:
+        restes.append("renommer le profil principal en « %s »" % PROFIL_ALKOFLIX)
     if not ecran:
-        dialog.ok(TITRE, "L'interface d'avant est remise, mais l'écran de choix n'a pas pu revenir : Paramètres > Profils > Général, "
-                         "active « Afficher l'écran de connexion au démarrage », puis relance ce menu.")
-        return
-    os.remove(FICHIER_PROFIL_UNIQUE)
-    shutil.rmtree(SAUVEGARDE_DEUX_PROFILS, ignore_errors=True)
-    annoncer("C'est fait.[CR]Redémarre Kodi : tu choisiras de nouveau entre « %s » et « %s »." % (PROFIL_ALKOFLIX, PROFIL_CATCHUP)
-             if actif else "Interface d'avant remise, mais l'habillage n'a pas pu être activé : Paramètres > Interface.")
+        restes.append("activer « Afficher l'écran de connexion au démarrage »")
+    if restes:
+        annoncer("C'est installé. Reste à faire à la main dans Paramètres > Profils :[CR]- " + "[CR]- ".join(restes) + conseil)
+    else:
+        annoncer("C'est installé.[CR]Redémarre Kodi : tu choisiras entre « %s » et « %s »." % (PROFIL_ALKOFLIX, PROFIL_CATCHUP) + conseil)
 
 
 def reappliquer_catchup():
@@ -2051,7 +2183,7 @@ def identifiants_catchup():
     if not installe(CATCHUP):
         dialog.ok(TITRE, "Catch-up TV n'est pas installé. Lance d'abord la formule « alkoFlix + Catch-up TV ».")
         return
-    if dans_le_profil_principal() and deux_profils():
+    if dans_le_profil_principal() and PROFIL_CATCHUP in profils():
         if not dialog.yesno(TITRE, "Les identifiants sont propres à chaque profil.[CR]Ceux saisis ici ne serviront pas dans le profil « %s » : ouvre-le et relance ce menu.[CR]Les saisir quand même ici ?" % PROFIL_CATCHUP):
             return
     catchup = xbmcaddon.Addon(CATCHUP)
@@ -2418,8 +2550,7 @@ def reinitialiser():
     except OSError:
         pass
     images = [os.path.join(DOSSIER_FONDS, fichier) for fichier in [f for _, f in FONDS] + [FOND_CATCHUP, 'fond-saisie.png']]
-    shutil.rmtree(SAUVEGARDE_DEUX_PROFILS, ignore_errors=True)
-    for fichier in [ETAT_AVANT, FICHIER_INTERFACE, FICHIER_FOND, FICHIER_PROFIL_UNIQUE] + images:
+    for fichier in [ETAT_AVANT, FICHIER_INTERFACE, FICHIER_FOND] + images:
         try:
             os.remove(fichier)
         except OSError:
@@ -2543,13 +2674,16 @@ def menu():
     retirer_lumio()
     reprendre_au_lancement()
     if dans_le_profil_principal():
-        entrees = [('Formule alkoFlix (avec Catch-up TV)', formule_alkoflix)]
+        entrees = [
+            ('Formule alkoFlix', formule_alkoflix),
+            ('Formule alkoFlix + Catch-up TV', formule_catchup),
+        ]
         if xbmc.getSkinDir() == SKIN and installe(ALKOFLIX):
-            # Une formule est déjà en place : on propose d'abord la mise à jour.
+            # Une formule est déjà en place : on propose d'abord la mise à jour et le complément.
+            if PROFIL_CATCHUP not in profils():
+                entrees.insert(0, ('Ajouter Catch-up TV à mon installation', ajouter_catchup))
             entrees.insert(0, ("Mettre l'interface à jour", mettre_a_jour))
             entrees.append(("Changer le fond d'écran", changer_fond))
-        if profil_unique_en_place() and PROFIL_CATCHUP in profils():
-            entrees.append(('Revenir aux deux profils', revenir_aux_deux_profils))
         entrees += [
             ('Mes identifiants Catch-up TV', identifiants_catchup),
             ('Nettoyer Kodi', nettoyer),

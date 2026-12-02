@@ -1,0 +1,90 @@
+# -*- coding: utf-8 -*-
+"""Fond d'écran de l'interface (une image fixe : aucun effet sur la fluidité). Le choix est retenu pour les
+mises à jour. Le reste de l'interface (menus, rubriques, menu Options) vient des packs de chaque formule."""
+import os
+import re
+from http.client import HTTPException
+from urllib.error import URLError
+
+import xbmc
+
+from dp import archives
+from dp import constantes as C
+from dp import kodi
+
+FONDS = (('Rouge', 'alkoflix-rouge.jpg'), ('Bleu', 'alkoflix-bleu.jpg'))
+FOND_HABILLAGE = 'special://skin/extras/backgrounds/blur/purple_blur.jpg'   # celui des packs
+SANS = 'aucun'
+
+
+def telecharger_fond(fichier):
+    """Télécharge un fond d'écran du dépôt. Renvoie son chemin, ou None s'il est introuvable."""
+    cible = os.path.join(C.NOS_DONNEES, fichier)
+    try:
+        donnees = archives.telecharger(C.PACKS_URL + 'fonds/' + fichier, C.IMAGE_MAX_TELECHARGE)
+        if donnees is None:
+            raise OSError('image trop grosse')
+        os.makedirs(C.NOS_DONNEES, exist_ok=True)
+        # Reçu en entier, écrit à côté puis renommé : une coupure ne laisse pas une image tronquée.
+        with open(cible + '.tmp', 'wb') as sortie:
+            sortie.write(donnees)
+        os.replace(cible + '.tmp', cible)
+    except (URLError, OSError, HTTPException) as erreur:
+        kodi.log('fond %s : %r' % (fichier, erreur))
+        return cible if os.path.isfile(cible) else None
+    return cible
+
+
+def _demander():
+    numero = kodi.dialog().select("Quel fond d'écran ?", [nom for nom, _ in FONDS] + ["Celui d'Arctic Fuse 3"])
+    if numero < 0:
+        return None
+    return FONDS[numero][1] if numero < len(FONDS) else SANS
+
+
+def _retenir(choix):
+    os.makedirs(C.NOS_DONNEES, exist_ok=True)
+    with open(C.FICHIER_FOND, 'w') as sortie:
+        sortie.write(choix)
+
+
+def choisir_fond(redemander=True):
+    """Chemin de l'image choisie (téléchargée), ou None pour garder celui du pack."""
+    choix = open(C.FICHIER_FOND).read().strip() if os.path.isfile(C.FICHIER_FOND) else ''
+    if redemander or (choix not in [f for _, f in FONDS] and choix != SANS):
+        choix = _demander() or SANS
+        _retenir(choix)
+    return None if choix == SANS else telecharger_fond(choix)
+
+
+def changer_fond():
+    """Change le fond à tout moment, sans rien réinstaller."""
+    choix = _demander()
+    if choix is None:
+        return
+    image = FOND_HABILLAGE if choix == SANS else telecharger_fond(choix)
+    if image is None:
+        kodi.dialog().ok(C.TITRE, 'Téléchargement impossible. Vérifie la connexion puis relance.')
+        return
+    _retenir(choix)
+    xbmc.executebuiltin('Skin.SetString(Background.Image,%s)' % image)
+
+
+def poser_reglage_habillage(nom, valeur, racine=None):
+    """Pose un réglage texte de l'habillage pendant qu'il n'est pas actif (Kodi réécrirait le fichier)."""
+    fichier = os.path.join(racine or C.ADDON_DATA, C.SKIN, 'settings.xml')
+    if not os.path.isfile(fichier):
+        return
+    with open(fichier, encoding='utf-8') as source:
+        xml = source.read()
+    ligne = '<setting id="%s" type="string">%s</setting>' % (nom, valeur.replace('&', '&amp;'))
+    motif = re.compile(r'<setting id="%s" type="string">.*?</setting>|<setting id="%s" type="string" */>'
+                       % ((re.escape(nom),) * 2), re.I | re.S)
+    xml = motif.sub(lambda m: ligne, xml) if motif.search(xml) else xml.replace('</settings>', '    %s\n</settings>' % ligne)
+    with open(fichier + '.tmp', 'w', encoding='utf-8') as sortie:
+        sortie.write(xml)
+    os.replace(fichier + '.tmp', fichier)
+
+
+def poser_fond(image):
+    poser_reglage_habillage('background.image', image)

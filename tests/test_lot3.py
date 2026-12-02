@@ -355,15 +355,23 @@ class PlaceAvantInstallation(unittest.TestCase):
         self.assertEqual(self.appels, ['installer'])
         self.assertIn("n'a pas pu être vérifié", self.messages[0])
 
-    def test_formule_installe_catchup_dans_le_meme_profil(self):
-        # Depuis la 1.18, Catch-up TV fait partie de la formule (plus de formule à deux profils).
-        ids = []
-        d.installer_tout = lambda liste: ids.extend(liste) or False
+    def test_catch_up_meme_logique(self):
+        self.libre(200)
+        self.reponses = [True]
+        d.formule_catchup()
+        self.assertNotIn('installer', self.appels)
+        self.assertIn('ne peut pas aboutir', self.messages[-1])
+        self.appels[:], self.questions[:] = [], []
+        self.libre(int(self.besoin * 0.9))
+        self.reponses = [True, True]             # « Continuer quand même ? » : oui
+        d.formule_catchup()
+        self.assertEqual(self.appels, ['installer'])
         self.libre(50000)
-        self.reponses = [True, False]   # installer : oui ; Extra-Light à la place : non
-        d.formule_alkoflix()
-        self.assertIn(d.CATCHUP, ids)
-        self.assertIn(d.SKIN, ids)
+        self.appels[:] = []
+        self.reponses = [True]
+        d.formule_catchup()
+        self.assertEqual(self.appels, ['installer'])
+
 
 if __name__ == '__main__':
     try:

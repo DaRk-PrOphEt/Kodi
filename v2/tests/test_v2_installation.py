@@ -1,0 +1,249 @@
+# -*- coding: utf-8 -*-
+"""Manifeste des packs, formules, parcours d'installation, archives de Kodi, découpage en modules. Sans Kodi :
+    python3 -I v2/tests/test_v2_installation.py"""
+import hashlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kodi_factice import SANDBOX, SKIN, SOURCE, d, manifeste, xbmc   # noqa: E402
+
+REGLAGES = 'addon_data/%s/settings.xml' % SKIN
+NOEUD = 'addon_data/script.skinvariables/nodes/%s/skinvariables-shortcut-hubs.json' % SKIN
+BON = {REGLAGES: b'<settings version="2"><setting id="a">1</setting></settings>', NOEUD: b'[]'}
+
+
+def zipper(entrees, **k):
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(tampon, 'w') as z:
+        for nom, contenu in entrees.items():
+            z.writestr(nom, contenu)
+        if 'manifeste.json' not in entrees:
+            z.writestr('manifeste.json', manifeste(entrees, **k))
+    return zipfile.ZipFile(io.BytesIO(tampon.getvalue()))
+
+
+class Manifeste(unittest.TestCase):
+    def verifier(self, archive, formule='standard', version='2.0.0'):
+        return d.verifier_pack(archive, formule, version)
+
+    def test_pack_conforme_accepte(self):
+        self.assertIsNone(self.verifier(zipper(BON)))
+
+    def test_refus(self):
+        cas = {
+            'absent': zipfile.ZipFile(io.BytesIO(self._brut(BON))),
+            'autre formule': zipper(BON, formule='full'),
+            'script trop ancien': zipper(BON, script_min='2.1.0'),
+            'fichier en trop': zipper(dict(BON, **{'manifeste.json': manifeste({REGLAGES: BON[REGLAGES]}),
+                                                   NOEUD: BON[NOEUD]})),
+            'fichier manquant': zipper({REGLAGES: BON[REGLAGES], 'manifeste.json': manifeste(BON)}),
+            'empreinte': zipper({REGLAGES: BON[REGLAGES], NOEUD: b'[1]', 'manifeste.json': manifeste(BON)}),
+            'format inconnu': zipper(dict(BON, **{'manifeste.json': json.dumps(dict(json.loads(manifeste(BON)), format=2))})),
+            'format en texte': zipper(dict(BON, **{'manifeste.json': json.dumps(dict(json.loads(manifeste(BON)), format='1'))})),
+            'manifeste illisible': zipper(dict(BON, **{'manifeste.json': '{pas du json'})),
+            'manifeste démesuré': zipper(dict(BON, **{'manifeste.json': ' ' * (d.MANIFESTE_MAX + 1)})),
+            'racine inconnue': zipper(dict(BON, **{'addon_data/plugin.video.alkoflix/settings.xml': b'<x/>'})),
+            'fichier hors addon_data': zipper(dict(BON, **{'lisez-moi.txt': b'x'})),
+            'accents sous deux formes': zipper(dict(BON, **{'addon_data/script.skinvariables/café.json': b'[]',
+                                                             'addon_data/script.skinvariables/café.json': b'[]'})),
+        }
+        for nom, archive in cas.items():
+            with self.subTest(cas=nom):
+                self.assertIsNotNone(self.verifier(archive))
+
+    def test_formule_et_version_non_verifiees_si_non_demandees(self):
+        self.assertIsNone(d.verifier_pack(zipper(BON, formule='full')))
+
+    @staticmethod
+    def _brut(entrees):
+        tampon = io.BytesIO()
+        with zipfile.ZipFile(tampon, 'w') as z:
+            for nom, contenu in entrees.items():
+                z.writestr(nom, contenu)
+        return tampon.getvalue()
+
+
+class Formules(unittest.TestCase):
+    def test_trois_formules_sur_un_meme_socle(self):
+        f = d.FORMULES
+        self.assertEqual(list(f), ['allegee', 'standard', 'full'])
+        for cle in f:
+            self.assertTrue(set(d.SOCLE) <= set(f[cle].extensions))
+            self.assertIn(d.CATCHUP, f[cle].extensions)
+            self.assertIn(d.ALKOFLIX, f[cle].extensions)
+        self.assertFalse(f['allegee'].rangees_dynamiques)
+        self.assertTrue(f['standard'].rangees_dynamiques and f['full'].rangees_dynamiques)
+        self.assertEqual(set(f['full'].extensions) - set(f['standard'].extensions), {d.VSTREAM, d.DNS, d.INTRO})
+        self.assertEqual(len({x.pack for x in f.values()}), 3)
+
+    def test_dns_python_seulement_en_full(self):
+        self.assertNotIn(d.DNS, d.FORMULES['allegee'].extensions)
+        self.assertNotIn(d.DNS, d.FORMULES['standard'].extensions)
+        self.assertIn(d.DNS, d.FORMULES['full'].extensions)
+
+    def test_composants_full_eteints_hors_full(self):
+        self.assertEqual(d.a_desactiver(d.FORMULES['standard']), d.PROPRES_FULL)
+        self.assertEqual(d.a_desactiver(d.FORMULES['full']), ())
+
+    def test_formule_retenue(self):
+        d.FICHIER_FORMULE = os.path.join(tempfile.mkdtemp(dir=SANDBOX), 'x', 'formule')
+        self.assertIsNone(d.retenue())
+        d.retenir(d.FORMULES['full'])
+        self.assertEqual(d.retenue().cle, 'full')
+        with open(d.FICHIER_FORMULE, 'w') as f:
+            f.write('base')                     # ancienne valeur 1.x : inconnue en 2.0
+        self.assertIsNone(d.retenue())
+
+
+class Parcours(unittest.TestCase):
+    """installation.installer : rien n'est remplacé tant que tout n'est pas prêt."""
+
+    def setUp(self):
+        noms = ('installer_tout', 'installe', 'noter_etat_avant', 'franciser', 'regler_confort', 'relier_alkoflix',
+                'relier_vstream', 'telecharger_pack', 'choisir_fond', 'appliquer_ici', 'nettoyer_paquets_installes',
+                'rpc', 'place_libre', 'version_script', 'FICHIER_FORMULE')
+        self.vrais = {n: getattr(d, n) for n in noms}
+        self.journal, self.messages = [], []
+        d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]), yesno=lambda *a: True,
+                                         select=lambda titre, lignes, **k: self.choix)
+        self.choix = 1
+        d.FICHIER_FORMULE = os.path.join(tempfile.mkdtemp(dir=SANDBOX), 'formule')
+        d.installe = lambda a: True
+        d.place_libre = lambda c: 10 ** 12
+        d.version_script = lambda: '2.0.0'
+        for nom in ('noter_etat_avant', 'franciser', 'regler_confort', 'relier_alkoflix', 'nettoyer_paquets_installes'):
+            setattr(d, nom, (lambda n: lambda *a, **k: self.journal.append(n))(nom))
+        d.relier_vstream = lambda avec: self.journal.append(('vstream', avec))
+        d.installer_tout = lambda ids: self.journal.append(('installer', tuple(ids))) or True
+        d.telecharger_pack = lambda nom, formule, version: self.journal.append(('pack', nom, formule)) or 'ARCHIVE'
+        d.choisir_fond = lambda redemander=True: None
+        d.appliquer_ici = lambda archive, formule, version, apres=None: self.journal.append(('appliquer', formule.cle)) or True
+        self.rpc = []
+        d.rpc = lambda methode, params=None: self.rpc.append((methode, params)) or {'addon': {'enabled': True}}
+
+    def tearDown(self):
+        for nom, valeur in self.vrais.items():
+            setattr(d, nom, valeur)
+
+    def test_installation_standard(self):
+        d.installer()
+        self.assertIn(('pack', 'af3-standard.zip', 'standard'), self.journal)
+        self.assertIn(('appliquer', 'standard'), self.journal)
+        self.assertEqual(d.retenue().cle, 'standard')
+        self.assertIn('nettoyer_paquets_installes', self.journal)
+        self.assertIn(('vstream', False), self.journal)
+
+    def test_obligatoire_absent_rien_d_autre(self):
+        d.installer_tout = lambda ids: False
+        d.installer()
+        self.assertEqual([j for j in self.journal if j != 'noter_etat_avant'], [])
+        self.assertIsNone(d.retenue())
+
+    def test_pack_introuvable_interface_intacte(self):
+        d.telecharger_pack = lambda *a: None
+        d.installer()
+        self.assertFalse(any(isinstance(j, tuple) and j[0] == 'appliquer' for j in self.journal))
+        self.assertIsNone(d.retenue())
+        self.assertIn("rien d'autre n'a été modifié", self.messages[-1])
+
+    def test_full_puis_standard_eteint_les_composants_full(self):
+        self.choix = 2
+        d.installer()
+        self.assertIn(('vstream', True), self.journal)
+        self.assertTrue(set(d.PROPRES_FULL) <= set(dict([j for j in self.journal if j[0] == 'installer'])['installer']))
+        self.rpc[:] = []
+        self.choix = 1
+        d.installer()
+        eteints = {p['addonid'] for m, p in self.rpc if m == 'Addons.SetAddonEnabled' and p['enabled'] is False}
+        self.assertEqual(eteints, set(d.PROPRES_FULL))
+        self.assertEqual(d.retenue().cle, 'standard')
+
+    def test_annulation_au_choix_de_la_formule(self):
+        self.choix = -1
+        d.installer()
+        self.assertEqual(self.journal, [])
+
+
+class Archives(unittest.TestCase):
+    def setUp(self):
+        self.vrais = (d.PAQUETS, d.rpc)
+        d.PAQUETS = tempfile.mkdtemp(dir=SANDBOX)
+        for nom in ('skin.arctic.fuse.3-3.6.1.zip', 'skin.arctic.fuse.3-3.5.10.zip', 'plugin.video.alkoflix-2.4.0.zip',
+                    'inconnu.zip', 'notes.txt'):
+            with open(os.path.join(d.PAQUETS, nom), 'wb') as f:
+                f.write(b'x' * 1000)
+        d.rpc = lambda m, p=None: {'addons': [{'addonid': SKIN, 'version': '3.6.1'},
+                                              {'addonid': 'plugin.video.alkoflix', 'version': '2.4.0'}]}
+
+    def tearDown(self):
+        d.PAQUETS, d.rpc = self.vrais
+
+    def test_seules_les_versions_installees_partent(self):
+        self.assertEqual(d.nettoyer_paquets_installes(), 2000)
+        self.assertEqual(sorted(os.listdir(d.PAQUETS)), ['inconnu.zip', 'notes.txt', 'skin.arctic.fuse.3-3.5.10.zip'])
+
+
+class Modules(unittest.TestCase):
+    """Découpage : chaque module se charge seul ; le service ne charge ni l'interface graphique ni l'installation."""
+
+    FAUX = '''
+import sys, types, os
+for n in ('xbmc', 'xbmcvfs', 'xbmcaddon', 'xbmcgui'):
+    m = types.ModuleType(n); sys.modules[n] = m
+x = sys.modules['xbmc']
+x.LOGDEBUG = x.LOGINFO = 0; x.log = lambda *a: None; x.executebuiltin = lambda *a: None
+x.getSkinDir = lambda: 'skin.arctic.fuse.3'
+x.Monitor = type('M', (), {'waitForAbort': lambda self, s=0: True}); x.Player = type('P', (), {'isPlaying': lambda s: False})
+sys.modules['xbmcvfs'].translatePath = lambda p: os.path.join(os.environ['BAC'], p.split('://')[-1])
+'''
+
+    def lancer(self, code):
+        env = dict(os.environ, BAC=tempfile.mkdtemp(dir=SANDBOX))
+        return subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, text=True, env=env, timeout=60)
+
+    def test_chaque_module_seul(self):
+        chemin = os.path.join(SOURCE, 'resources', 'lib')
+        for nom in sorted(f[:-3] for f in os.listdir(os.path.join(chemin, 'dp')) if f.endswith('.py') and f != '__init__.py'):
+            with self.subTest(module=nom):
+                r = self.lancer(self.FAUX + 'sys.path.insert(0, %r)\nimport dp.%s\n' % (chemin, nom))
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_service_leger(self):
+        code = self.FAUX + '''
+sys.argv = [%r]
+exec(compile(open(%r).read(), 'service.py', 'exec'), {'__file__': sys.argv[0], '__name__': '__main__'})
+charges = sorted(m for m in sys.modules if m.startswith('dp.'))
+print(','.join(charges))
+''' % (os.path.join(SOURCE, 'service.py'), os.path.join(SOURCE, 'service.py'))
+        r = self.lancer(code)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        charges = set(r.stdout.strip().split(','))
+        for interdit in ('dp.installation', 'dp.telephone', 'dp.catchup', 'dp.menu', 'dp.archives', 'dp.packs'):
+            self.assertNotIn(interdit, charges)
+
+    def test_aucun_reste_de_la_1x(self):
+        motifs = ('PROFIL_CATCHUP', 'LoadProfile', 'profiles.xml', 'Lumio', 'lumio', 'alkodicons.coal', 'Extra-Light',
+                  'jeton GitHub', 'RESTES_JETON', 'formule_extra', 'deux_profils', 'Includes_Objects')
+        for racine, _, fichiers in os.walk(SOURCE):
+            for f in fichiers:
+                if f.endswith(('.py', '.xml', '.js')):
+                    with open(os.path.join(racine, f), encoding='utf-8') as source:
+                        texte = source.read()
+                    for motif in motifs:
+                        self.assertNotIn(motif, texte, '%s dans %s' % (motif, f))
+
+
+if __name__ == '__main__':
+    try:
+        unittest.main(verbosity=1)
+    finally:
+        shutil.rmtree(SANDBOX, ignore_errors=True)

@@ -296,7 +296,7 @@ class Validation(Base):
                 archive = d.telecharger_pack(nom)
                 self.assertIsNotNone(archive)
                 cible = tempfile.mkdtemp(dir=SANDBOX)
-                self.assertEqual(d.ecrire_pack(archive, cible), len(archive.namelist()))   # 14 avant la 1.18, 21 pour le profil unique
+                self.assertEqual(d.ecrire_pack(archive, cible), 14)
                 ecrits = {}
                 for chemin, _, fichiers in os.walk(cible):
                     for fichier in fichiers:

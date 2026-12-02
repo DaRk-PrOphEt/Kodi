@@ -1,0 +1,43 @@
+# -*- coding: utf-8 -*-
+"""Recherche par titre limitée au catalogue d'alkoFlix (rubriques « Rechercher » des pages)."""
+from urllib.parse import quote
+
+import xbmc
+import xbmcaddon
+
+from dp import constantes as C
+from dp import kodi
+
+def rechercher(genre='', sections=''):
+    """Recherche par titre limitée au catalogue d'alkoFlix : on ne propose que
+    ce qui a des liens. Lancée par les rubriques « Rechercher » des pages :
+    RunScript(script.dark-prophet2,recherche,<movie|tv>,<sections du catalogue>).
+    La recherche par titre d'alkoFlix interroge tout TMDb ; seules ses listes
+    « Découvrir » respectent le catalogue, on leur passe donc une recherche
+    TMDb. Le filtre par section est celui de « Parce que vous avez regardé »."""
+    titres = {'movie': 'Rechercher un film', 'tv': 'Rechercher une série'}
+    mot = kodi.dialog().input(titres.get(genre, 'Rechercher dans alkoFlix')).strip()
+    if not mot:
+        return
+    cle = xbmcaddon.Addon(C.ALKOFLIX).getSetting('tmdb_api')
+
+    def tmdb(genre_tmdb):
+        # alkoFlix pose le numéro de page avec « adresse % page » : les % du mot
+        # tapé (espaces, accents encodés) doivent être doublés, sinon plus d'un mot
+        # suffit à faire planter la recherche.
+        return ('https://api.themoviedb.org/3/search/' + genre_tmdb + '?api_key=' + cle
+                + '&language=fr-FR&page=%s&query=' + quote(mot).replace('%', '%%'))
+
+    nom = quote('Recherche : ' + mot)
+    if genre in titres:
+        mode, action = (('build_movie_list', 'tmdb_movies_discover') if genre == 'movie'
+                        else ('build_tvshow_list', 'tmdb_tv_discover'))
+        chemin = 'plugin://%s/?mode=%s&action=%s&catalogue_only=true&name=%s' % (C.ALKOFLIX, mode, action, nom)
+        if sections:
+            chemin += '&because_you_watched=true&recommendation_group=all&recommendation_catalogue_section=' + quote(sections)
+        chemin += '&query=' + quote(tmdb(genre), safe='')
+    else:
+        chemin = ('plugin://%s/?mode=discover.combined_results&movie_query=%s&tv_query=%s&name=%s&catalogue_only=true'
+                  % (C.ALKOFLIX, quote(tmdb('movie'), safe=''), quote(tmdb('tv'), safe=''), nom))
+    xbmc.executebuiltin('ActivateWindow(Videos,"%s",return)' % chemin)
+

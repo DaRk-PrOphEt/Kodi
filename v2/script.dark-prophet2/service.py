@@ -1,0 +1,20 @@
+# -*- coding: utf-8 -*-
+# Service lancé par Kodi au démarrage : termine une mise en place interrompue (quand c'est sans risque), retire
+# les archives d'installation anciennes, puis rafraîchit les rangées de reprise et de favoris quand leur contenu
+# change (formules avec rangées dynamiques seulement). N'importe ni l'interface graphique ni l'installation.
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'resources', 'lib'))
+
+from dp import kodi  # noqa: E402
+
+with kodi.chrono('service : imports'):
+    from dp import constantes as C, formules, listes, stockage, transactions  # noqa: E402
+
+if transactions.transaction_en_attente(C.ADDON_DATA):
+    from dp import packs
+    packs.reprendre_au_demarrage()
+with kodi.chrono('service : archives anciennes'):
+    stockage.nettoyer_paquets()
+listes.surveiller(formules.retenue())

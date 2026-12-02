@@ -1,0 +1,74 @@
+# -*- coding: utf-8 -*-
+"""Identifiants, chemins et limites partagés. Aucun traitement ici."""
+import os
+
+import xbmcvfs
+
+TITRE = 'DaRk-PrOphEt'
+ID = 'script.dark-prophet2'
+
+SKIN = 'skin.arctic.fuse.3'
+SKIN_SECOURS = 'skin.estuary'   # habillage d'origine de Kodi : le temps de toucher aux réglages d'Arctic Fuse 3
+ALKOFLIX = 'plugin.video.alkoflix'
+CATCHUP = 'plugin.video.catchuptvandmore'
+VSTREAM = 'plugin.video.vstream'
+LANGUE = 'resource.language.fr_fr'
+SONS = 'resource.uisounds.androidtv'
+# Suggestions du clavier : sans elle, Arctic Fuse 3 propose de l'installer à chaque ouverture du clavier.
+SAISIE = 'plugin.program.autocompletion'
+# Les replays en ont besoin, les bandes-annonces passent par YouTube : installés d'avance, Kodi ne les
+# réclame plus au premier replay ni à la première bande-annonce.
+FLUX = 'inputstream.adaptive'
+YOUTUBE = 'plugin.video.youtube'
+# « Épisode suivant » à la fin d'un épisode : alkoFlix s'en sert d'office, mais ne l'installe pas.
+UPNEXT = 'service.upnext'
+# Full : bouton « Passer l'intro / le résumé / le générique » (base communautaire TheIntroDB).
+INTRO = 'plugin.video.tidb'
+# Full : vStream s'en sert pour joindre les sites que les fournisseurs d'accès bloquent par DNS, dans son
+# propre processus, sans toucher aux DNS du système. Hors de tout dépôt : notre dépôt le sert tel quel.
+DNS = 'script.module.dnspython'
+TMDBHELPER = 'plugin.video.themoviedb.helper'
+LECTEUR = 'alkoflix.select.json'
+
+NOMS = {SKIN: 'Arctic Fuse 3', ALKOFLIX: 'alkoFlix', CATCHUP: 'Catch-up TV & More', LANGUE: 'la langue française',
+        SONS: 'les sons Android TV', SAISIE: 'les suggestions du clavier',
+        FLUX: 'la lecture des replays (InputStream Adaptive)', YOUTUBE: 'YouTube (bandes-annonces)',
+        UPNEXT: "Up Next (l'épisode suivant)", VSTREAM: 'vStream', DNS: 'DNS Python (sites bloqués par le fournisseur)',
+        INTRO: "TheIntroDB (passer l'intro)",
+        'repository.jurialmunkey': "le dépôt d'Arctic Fuse 3", 'repository.alkoflix': "le dépôt d'alkoFlix",
+        'catchuptvandmore.kodi.release': 'le dépôt de Catch-up TV', 'repository.vstream': 'le dépôt de vStream',
+        'repository.tidb.repo': 'le dépôt de TheIntroDB'}
+# Dépôt officiel de chaque extension. Le script les installe lui-même : Kodi refuse d'installer un dépôt
+# en tant que dépendance d'une autre extension.
+DEPOTS = {SKIN: 'repository.jurialmunkey', ALKOFLIX: 'repository.alkoflix', CATCHUP: 'catchuptvandmore.kodi.release',
+          VSTREAM: 'repository.vstream', INTRO: 'repository.tidb.repo'}
+# Le confort : si l'un d'eux ne s'installe pas, la formule continue quand même.
+FACULTATIFS = (LANGUE, SONS, SAISIE, FLUX, YOUTUBE, UPNEXT, INTRO, DNS, 'repository.tidb.repo')
+
+PACKS_URL = 'https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/packs/'
+# Limites d'un pack : les vrais font environ 12 Ko compressés, 45 Ko décompressés, 14 fichiers. Large marge,
+# mais un fichier détourné ne peut pas saturer la mémoire ni le stockage d'un boîtier modeste.
+PACK_MAX_TELECHARGE = 5 * 1024 * 1024   # octets reçus
+PACK_MAX_ENTREE = 5 * 1024 * 1024       # un fichier décompressé
+PACK_MAX_TOTAL = 20 * 1024 * 1024       # tous les fichiers décompressés
+PACK_MAX_ENTREES = 500
+IMAGE_MAX_TELECHARGE = 8 * 1024 * 1024  # fond d'écran, image « Plus »
+
+# Seuls ces dossiers de réglages voyagent dans un pack : la mise en page, jamais les réglages d'extensions
+# qui contiennent des identifiants.
+DOSSIERS = (SKIN, 'script.skinvariables')
+
+# Comptes que Catch-up TV & More sait utiliser (préfixe de ses réglages).
+COMPTES = (('TF1+', 'tf1plus'), ('M6+ (6play)', '6play'), ('RMC BFM Play', 'rmcbfmplay'), ('SFR TV', 'sfrtv'),
+           ('ABweb', 'abweb'))
+
+PROFIL = xbmcvfs.translatePath('special://profile/')
+ADDON_DATA = os.path.join(PROFIL, 'addon_data')
+NOS_DONNEES = os.path.join(ADDON_DATA, ID)
+SAUVEGARDE = os.path.join(NOS_DONNEES, 'sauvegarde')
+FICHIER_FORMULE = os.path.join(NOS_DONNEES, 'formule')
+FICHIER_FOND = os.path.join(NOS_DONNEES, 'fond')
+ETAT_AVANT = os.path.join(NOS_DONNEES, 'etat_avant.json')
+PAQUETS = xbmcvfs.translatePath('special://home/addons/packages/')
+# Place à garder libre en plus de ce qu'on écrit : Kodi doit pouvoir enregistrer ses propres fichiers.
+MARGE_PLACE = 5 * 1024 * 1024
