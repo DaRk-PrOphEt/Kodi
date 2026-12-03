@@ -105,8 +105,9 @@ def controler(formule, contenu):
         if not (chemin == REGLAGES or chemin == VUES or (chemin.startswith(NOEUDS) and chemin.endswith('.json'))):
             raise PackInvalide('%s : fichier non autorisé' % chemin)
         texte = octets.decode('utf-8')
+        relatif = texte.replace('special://home/addons/', 'special://')   # chemin Kodi d'une extension, pas un chemin local
         for interdit in INTERDITS:
-            if interdit in texte:
+            if interdit in relatif:
                 raise PackInvalide('%s : contient %r' % (chemin, interdit))
         if formule != 'full':
             for extension in EXTENSIONS_FULL:

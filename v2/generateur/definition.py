@@ -42,6 +42,17 @@ ICONES = {   # nom : (tuile, glyphe)
 TUILES = {tuile for tuile, _ in ICONES.values()}
 GLYPHES = {tuile: glyphe for tuile, glyphe in ICONES.values()}
 assert len(TUILES) == len(ICONES), 'une icône de tuile par nom (le glyphe en est déduit)'
+# Logos des services de TV & Replay, en tuile seulement (le menu latéral garde le glyphe « tv ») ; images locales :
+# celles de Catch-up TV (resource.images.catchuptvandmore) quand elles sont lisibles sur les deux tuiles (sombre, et
+# blanche quand l'élément est choisi), sinon nos variantes (logo blanc sur bandeau sombre, lot 5) dans le script.
+LOGOS = {
+    'tf1': 'resource://resource.images.catchuptvandmore/channels/fr/tf1.png',
+    'lequipe': 'resource://resource.images.catchuptvandmore/channels/fr/lequipe.png',
+    'francetv': 'special://home/addons/script.dark-prophet2/resources/media/chaines/francetv.png',
+    '6play': 'special://home/addons/script.dark-prophet2/resources/media/chaines/6play.png',
+}
+TUILES = TUILES | set(LOGOS.values())
+GLYPHES.update({logo: 'tv' for logo in LOGOS.values()})
 # Icône de menu de chaque catégorie d'alkoFlix, d'après le nom de l'image qu'alkoFlix lui donne (iconImage).
 ICONES_ALKOFLIX = {
     'trending.png': 'tendances', 'recent.png': 'recents', 'popular.png': 'populaires', 'most_voted.png': 'notes',
@@ -114,7 +125,7 @@ def recherche(cle, label, genre, sections):
 
 
 def catchup(cle, label, chemin, icone_):
-    return entree(cle, label, CATCHUP + chemin, icone(icone_))
+    return entree(cle, label, CATCHUP + chemin, LOGOS.get(cle) or icone(icone_))
 
 
 # --- Menu latéral : Recherche et Accueil (fixes dans Arctic Fuse 3), les rubriques, puis Options. -------------

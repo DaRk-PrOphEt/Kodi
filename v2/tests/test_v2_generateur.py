@@ -99,6 +99,27 @@ class Interface(unittest.TestCase):
             self.assertEqual([r['path'] for r in noeud(self.c[f], '1104widgets')],
                              ['plugin://script.skinvariables/?info=get_shortcuts_node&menu=1104tuilessubmenu&skin=skin.arctic.fuse.3'])
 
+    def test_logos_des_services_en_tuile_glyphe_au_menu_lateral(self):
+        attendus = {'TF1+': 'tf1', 'France TV': 'francetv', '6play': '6play', "L'Équipe": 'lequipe'}
+        for f in D.FORMULES:
+            tuiles = {e['label']: e['icon'] for e in noeud(self.c[f], '1104tuilessubmenu')}
+            lateral = {e['label']: e['icon'] for e in noeud(self.c[f], '1104submenu')}
+            for label, cle in attendus.items():
+                self.assertEqual(tuiles[label], D.LOGOS[cle])
+                self.assertEqual(lateral[label], 'special://skin/extras/icons/tv.png')
+            self.assertTrue(tuiles['Replay'].startswith('Default'))   # le reste garde ses icônes de tuile
+        # nos variantes sont bien livrées avec le script ; aucune image de Catch-up TV n'est copiée
+        for cle in ('francetv', '6play'):
+            chemin = D.LOGOS[cle].replace('special://home/addons/script.dark-prophet2', os.path.join(RACINE, 'script.dark-prophet2'))
+            with open(chemin, 'rb') as image:
+                self.assertEqual(image.read(8), b'\x89PNG\r\n\x1a\n')
+        for cle in ('tf1', 'lequipe'):
+            self.assertTrue(D.LOGOS[cle].startswith('resource://resource.images.catchuptvandmore/'))
+
+    def test_rangees_vides_masquees(self):
+        socle = open(os.path.join(RACINE, 'generateur', 'socle', 'settings.xml'), encoding='utf-8').read()
+        self.assertIn('<setting id="widgets.disablenoresultsitem" type="bool">true</setting>', socle)
+
     def test_rangees_de_reprise_marquees_pour_le_rafraichissement_cible(self):
         for f in ('standard', 'full'):
             reprise = noeud(self.c[f], 'homewidgets')[0]
@@ -119,7 +140,8 @@ class Interface(unittest.TestCase):
         for f in D.FORMULES:
             for nom, octets in self.c[f].items():
                 if nom.endswith('tuilessubmenu.json'):
-                    self.assertTrue(all(e['icon'].startswith('Default') for e in json.loads(octets)), nom)
+                    self.assertTrue(all(e['icon'].startswith('Default') or e['icon'] in D.LOGOS.values()
+                                        for e in json.loads(octets)), nom)
                 elif nom.endswith('submenu.json'):
                     self.assertTrue(all(e['icon'].startswith('special://skin/extras/icons/') for e in json.loads(octets)), nom)
             # mêmes entrées, dans le même ordre, dans le menu latéral et dans la rangée

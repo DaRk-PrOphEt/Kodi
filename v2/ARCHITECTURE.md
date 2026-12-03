@@ -108,6 +108,11 @@ Icônes (constaté au banc) : dans une rangée de tuiles, l'élément choisi dev
 focus, mais elles débordent dans la liste du menu latéral. Chaque sous-menu est donc écrit deux fois :
 `<menu>submenu` (menu latéral, glyphes `extras/icons`) et `<menu>tuilessubmenu` (rangées, icônes `Default…`) ;
 `definition.ICONES` donne pour chaque entrée le couple (tuile, glyphe).
+Exception, les services de TV & Replay (`definition.LOGOS`, lot 5) : en tuile, un logo local statique lisible
+sur les deux états — celui de Catch-up TV pour TF1+ et L'Équipe, notre variante (logo blanc sur bandeau sombre,
+`script.dark-prophet2/resources/media/chaines`, provenance à côté) pour France TV et 6play ; au menu latéral, le
+glyphe `tv`. Aucune rangée dynamique de logos. Rangées vides masquées (`Widgets.DisableNoResultsItem`, lot 5) : la
+reprise reste accessible par l'accès rapide « Reprendre ».
 
 ## Transactions, verrou, sauvegardes (repris tels quels de la 1.17.8)
 

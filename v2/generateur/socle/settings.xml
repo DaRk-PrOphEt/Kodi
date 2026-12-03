@@ -9,7 +9,7 @@
     <setting id="spotlight.enableslide" type="bool">false</setting>
     <setting id="startup.enablehubpreloading" type="bool">false</setting>
     <setting id="hub.1108.disablepicture" type="bool">false</setting>
-    <setting id="widgets.disablenoresultsitem" type="bool">false</setting>
+    <setting id="widgets.disablenoresultsitem" type="bool">true</setting>
     <setting id="tmdbhelper.enabletranslationproperties" type="bool">false</setting>
     <setting id="hub.1107.disablegroups" type="bool">false</setting>
     <setting id="indicator.traktfavourites" type="bool">false</setting>
