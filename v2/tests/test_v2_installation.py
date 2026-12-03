@@ -13,7 +13,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kodi_factice import SANDBOX, SKIN, SOURCE, d, manifeste   # noqa: E402
+from kodi_factice import RACINE, SANDBOX, SKIN, SOURCE, d, manifeste   # noqa: E402
 from dp import mises_a_jour as M   # noqa: E402
 
 REGLAGES = 'addon_data/%s/settings.xml' % SKIN
@@ -524,6 +524,46 @@ class Nettoyage(unittest.TestCase):
         finally:
             os.path.getsize = vrai
         self.assertIn('environ 2 Mo', self.cases[0][2])
+
+
+class DemarrageFixe(unittest.TestCase):
+    """Lot 5 : le fond choisi sert aussi d'écran de démarrage (réglage natif Startup.ImageFolder d'AF3), au lieu de
+    la scène animée d'AF3 (environ 160 Mo de mémoire en moins à l'accueil de l'Allégée, au banc)."""
+    def setUp(self):
+        self.vrais = {n: getattr(d, n) for n in ('ADDON_DATA', '_demander', '_retenir', 'telecharger_fond')}
+        d.ADDON_DATA = tempfile.mkdtemp(dir=SANDBOX)
+        os.makedirs(os.path.join(d.ADDON_DATA, d.SKIN))
+        self.reglages = os.path.join(d.ADDON_DATA, d.SKIN, 'settings.xml')
+        with open(self.reglages, 'w', encoding='utf-8') as f:
+            f.write('<settings version="2">\n    <setting id="background.image" type="string">ancien.jpg</setting>\n'
+                    '    <setting id="startup.imagefolder" type="string" />\n</settings>\n')
+        sys.modules['xbmc'].commandes[:] = []
+
+    def tearDown(self):
+        for n, v in self.vrais.items():
+            setattr(d, n, v)
+
+    def test_installation_pose_fond_et_demarrage(self):
+        d.poser_fond('special://profile/addon_data/script.dark-prophet2/alkoflix-rouge.jpg')
+        xml = open(self.reglages, encoding='utf-8').read()
+        self.assertIn('<setting id="background.image" type="string">special://profile/addon_data/script.dark-prophet2/alkoflix-rouge.jpg</setting>', xml)
+        self.assertIn('<setting id="startup.imagefolder" type="string">special://profile/addon_data/script.dark-prophet2/alkoflix-rouge.jpg</setting>', xml)
+
+    def test_changer_de_fond_change_aussi_le_demarrage(self):
+        d._demander, d._retenir = (lambda: 'alkoflix-bleu.jpg'), (lambda choix: None)
+        d.telecharger_fond = lambda choix: '/chemin/alkoflix-bleu.jpg'
+        d.changer_fond()
+        self.assertEqual(sys.modules['xbmc'].commandes, ['Skin.SetString(Background.Image,/chemin/alkoflix-bleu.jpg)',
+                                                         'Skin.SetString(Startup.ImageFolder,/chemin/alkoflix-bleu.jpg)'])
+
+    def test_sans_fond_demarrage_sur_le_fond_natif(self):
+        d._demander, d._retenir = (lambda: d.SANS), (lambda choix: None)
+        d.changer_fond()
+        self.assertIn('Skin.SetString(Startup.ImageFolder,%s)' % d.FOND_HABILLAGE, sys.modules['xbmc'].commandes)
+
+    def test_socle_des_packs_demarrage_fixe(self):
+        socle = open(os.path.join(RACINE, 'generateur', 'socle', 'settings.xml'), encoding='utf-8').read()
+        self.assertIn('<setting id="startup.imagefolder" type="string">%s</setting>' % d.FOND_HABILLAGE, socle)
 
 
 class Modules(unittest.TestCase):

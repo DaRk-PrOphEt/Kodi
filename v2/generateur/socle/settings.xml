@@ -117,7 +117,7 @@
     <setting id="homeswitcher.1107.toggle" type="string" />
     <setting id="OptionsTiles.02.Icon" type="string" />
     <setting id="SkinConstant.Numeric.07" type="string">$NUMBER[7]</setting>
-    <setting id="startup.imagefolder" type="string" />
+    <setting id="startup.imagefolder" type="string">special://skin/extras/backgrounds/blur/purple_blur.jpg</setting>
     <setting id="OptionsTiles.01.Label" type="string" />
     <setting id="HomeSwitcher.1101.Name" type="string">Films</setting>
     <setting id="HomeSwitcher.1101.Spotlight.Label" type="string">None</setting>

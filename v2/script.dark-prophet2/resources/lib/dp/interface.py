@@ -74,6 +74,7 @@ def changer_fond():
         return
     _retenir(choix)
     xbmc.executebuiltin('Skin.SetString(Background.Image,%s)' % image)
+    xbmc.executebuiltin('Skin.SetString(Startup.ImageFolder,%s)' % image)
 
 
 def poser_reglage_habillage(nom, valeur, racine=None):
@@ -93,4 +94,7 @@ def poser_reglage_habillage(nom, valeur, racine=None):
 
 
 def poser_fond(image):
+    """Le fond sert aussi d'écran de démarrage fixe (réglage natif d'AF3 Startup.ImageFolder) : la scène animée
+    d'AF3 (calques 1920x1080) coûtait environ 160 Mo de mémoire à l'accueil de l'Allégée (lot 5, banc)."""
     poser_reglage_habillage('background.image', image)
+    poser_reglage_habillage('startup.imagefolder', image)
