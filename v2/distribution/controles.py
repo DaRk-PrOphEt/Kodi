@@ -25,6 +25,9 @@ import commun as K  # noqa: E402
 
 REFERENCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reference-1x.json')
 AJOUTS_AUTORISES = {'.github/workflows/v2.yml'}
+# Empreinte de reference-1x.json (1.17.8, commit bcf9562) : changer la référence demande DEUX gestes volontaires
+# (--nouvelle-reference, puis recopier ici l'empreinte affichée) ; un outil ou un test ne peut pas la changer seul.
+REFERENCE_SHA256 = '5907e9ead5af1ea5915027eebaf0f7e5e245927f4db564098a84341c49cc13a6'
 SECRETS = [
     (re.compile(rb'-----BEGIN (?:ENCRYPTED |RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----'), 'clé privée'),
     (re.compile(rb'\bgh[pousr]_[A-Za-z0-9]{36,}'), 'jeton GitHub'),
@@ -60,8 +63,11 @@ def nouvelle_reference(commit):
 
 
 def isolation(fichiers):
-    with open(REFERENCE, encoding='utf-8') as source:
-        reference = json.load(source)['fichiers']
+    with open(REFERENCE, 'rb') as source:
+        octets = source.read()
+    if hashlib.sha256(octets).hexdigest() != REFERENCE_SHA256:
+        return ['reference-1x.json modifiée (empreinte différente de REFERENCE_SHA256)']
+    reference = json.loads(octets)['fichiers']
     hors_v2 = {f for f in fichiers if not f.startswith('v2/')}
     erreurs = ['1.x : fichier ajouté hors de v2/ : %s' % f for f in sorted(hors_v2 - set(reference) - AJOUTS_AUTORISES)]
     erreurs += ['1.x : fichier supprimé : %s' % f for f in sorted(set(reference) - hors_v2)]
@@ -141,6 +147,7 @@ def versions():
 def principal(arguments):
     if arguments[:1] == ['--nouvelle-reference'] and len(arguments) == 2:
         print('référence de la 1.x : %d fichiers' % nouvelle_reference(arguments[1]))
+        print('Recopier dans REFERENCE_SHA256 (controles.py) : %s' % K.sha256(REFERENCE))
         return 0
     fichiers = suivis()
     erreurs = isolation(fichiers) + catalogues() + secrets(fichiers) + liquide(fichiers) + versions()

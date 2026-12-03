@@ -193,6 +193,29 @@ class Metadonnees(Base):
         with self.assertRaises(M.Refus):   # plus de 4300 chiffres : illisible, refusé sans planter
             M.accepter(T.signer(T.charge().replace(b'"numero":1', b'"numero":' + b'9' * 5000)))
 
+    def test_recuperation_apres_plusieurs_sauts_malveillants(self):
+        """Clé principale volée : plusieurs sauts de 1 000 acceptés un à un ; la clé de secours repasse au-dessus en
+        une fois, révoque la principale, et les appareils suivent de nouveau les publications légitimes."""
+        M.accepter(self.publier(numero=5))
+        for n in (1005, 2005, 3005):
+            M.accepter(self.publier(numero=n))
+        with self.assertRaises(M.Refus):
+            M.accepter(self.publier(numero=10 ** 6))                    # la principale seule : plafonnée
+        M.accepter(self.publier(numero=10 ** 6, noms=('test-secours',), cles_revoquees=['test-principale']))
+        self.assertEqual(M.lire_confiance()['numero'], 10 ** 6)
+        with self.assertRaises(M.Refus):
+            M.accepter(self.publier(numero=10 ** 6 + 1))                # la principale volée est révoquée
+        self.assertEqual(M.accepter(self.publier(numero=10 ** 6 + 1, noms=('test-secours',)))['numero'], 10 ** 6 + 1)
+
+    def test_principale_ne_peut_pas_revoquer_la_secours_et_revocation_durable(self):
+        M.accepter(self.publier(numero=1, cles_revoquees=['test-secours']))          # ignorée
+        self.assertEqual(M.accepter(self.publier(numero=2, noms=('test-secours',)))['numero'], 2)
+        M.accepter(self.publier(numero=3, noms=('test-secours',), cles_revoquees=['test-principale']))
+        M.accepter(self.publier(numero=4, noms=('test-secours',)))                    # publication sans révocation
+        self.assertEqual(M.lire_confiance()['revoquees'], [T.PUBLIQUES_HEX['test-principale']])
+        with self.assertRaises(M.Refus):
+            M.accepter(self.publier(numero=5))
+
     def test_revocation_par_la_cle_de_secours_seulement(self):
         # Signée par la principale : la révocation (ici de la secours) est ignorée.
         M.accepter(self.publier(numero=1, cles_revoquees=['test-secours']))
@@ -333,20 +356,58 @@ class Disponible(Base):
         self.assertIn('2.0.1 minimum, tu as la 2.0.0', messages[0])
 
 
-class Ouverture(Base):
-    def test_duree_bornee_et_indicateur(self):
-        """Serveur qui ne répond pas : l'assistant n'attend pas plus que la limite, l'indicateur est fermé."""
-        lent = threading.Event()
-        vrai = M._verifier_a_l_ouverture
-        M._verifier_a_l_ouverture = lambda *a: lent.wait(5)
+class Fonds(Base):
+    IMAGE = b'\xff\xd8 fond de test \xff\xd9'
+
+    def publier_fond(self, octets_publies=None):
+        Faux.reponses['/fonds/alkoflix-rouge.jpg'] = octets_publies or self.IMAGE
+        return self.publier(fonds={'alkoflix-rouge.jpg': {'sha256': hashlib.sha256(self.IMAGE).hexdigest(), 'taille': len(self.IMAGE)}})
+
+    def test_fond_verifie_contre_les_metadonnees(self):
+        from dp import interface as I
+        vrai, C.NOS_DONNEES = C.NOS_DONNEES, tempfile.mkdtemp(dir=SANDBOX)
         try:
-            debut = time.time()
-            M.verifier_a_l_ouverture(d.FORMULES['standard'], '2.0.0', limite=0.3)
-            self.assertLess(time.time() - debut, 2)
+            M.accepter(self.publier_fond())
+            chemin = I.telecharger_fond('alkoflix-rouge.jpg')
+            with open(chemin, 'rb') as source:
+                self.assertEqual(source.read(), self.IMAGE)
+            os.remove(chemin)
+            M.accepter(self.publier_fond(b'\xff\xd8 image remplacee \xff\xd9'))   # fichier changé sur le serveur
+            self.assertIsNone(I.telecharger_fond('alkoflix-rouge.jpg'))
+            self.assertIsNone(I.telecharger_fond('pas-publie.jpg'))
+            self.assertFalse(os.path.exists(chemin))
         finally:
-            M._verifier_a_l_ouverture = vrai
-            lent.set()
-        self.assertEqual(xbmc.commandes, ['ActivateWindow(busydialognocancel)', 'Dialog.Close(busydialognocancel)'])
+            C.NOS_DONNEES = vrai
+
+    def test_liste_des_fonds_mal_formee_refusee(self):
+        for fonds in ({'../x.jpg': {'sha256': '0' * 64, 'taille': 3}}, {'a.jpg': {'sha256': 'z', 'taille': 3}},
+                      {'a.jpg': {'sha256': '0' * 64, 'taille': 10 ** 9}}, ['a.jpg']):
+            with self.assertRaises(M.Refus):
+                M.accepter(self.publier(fonds=fonds))
+
+
+class Ouverture(Base):
+    def test_menu_sans_attente_verification_en_parallele(self):
+        """L'assistant ne fait aucune requête : il demande à Kodi de lancer la vérification à part, au plus 1×/heure."""
+        Faux.demandes[:] = []
+        self.assertTrue(M.lancer_a_l_ouverture(d.FORMULES['standard']))
+        self.assertEqual(xbmc.commandes, ['RunScript(script.dark-prophet2,maj_ouverture)'])
+        self.assertEqual(Faux.demandes, [])
+        V.ecrire_json(V.VERIFICATION, {'tentative': int(time.time()) - 60})
+        xbmc.commandes[:] = []
+        self.assertFalse(M.lancer_a_l_ouverture(d.FORMULES['standard']))
+        self.assertFalse(M.lancer_a_l_ouverture(None))
+        self.assertEqual(xbmc.commandes, [])
+
+    def test_lancee_a_l_ouverture_ne_touche_pas_a_l_alarme(self):
+        self.publier()
+        M.occupe, vrai = (lambda assistant_compte=True: assistant_compte), M.occupe   # l'assistant est ouvert
+        try:
+            M.verifier_en_arriere_plan(0, '2.0.0', d.FORMULES['standard'], ouverture=True)
+        finally:
+            M.occupe = vrai
+        self.assertEqual(M.lire_confiance()['numero'], 1)
+        self.assertEqual(xbmc.commandes, [])
 
 
 class ArrierePlan(Base):
@@ -372,12 +433,22 @@ class ArrierePlan(Base):
         V.programmer(None)                     # rien d'installé : rien
         recente = time.time() - 3600
         V.ecrire_json(V.VERIFICATION, {'version_script': '2.0.0', 'reussie': recente, 'tentative': recente})
-        V.programmer(d.FORMULES['allegee'])    # vérifié il y a une heure : rien
-        self.assertEqual(xbmc.commandes, [])
+        V.programmer(d.FORMULES['allegee'])    # vérifié il y a une heure : alarme à l'échéance (7 jours - 1 h)
+        self.assertEqual(xbmc.commandes, ['AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,0),%d,silent)'
+                                          % (7 * 24 * 60 - 60)])
+
+    def test_attente_avant_echeance(self):
+        m, v = self.MAINTENANT, '2.0.0'
+        self.assertEqual(V.attente({}, m, v), 0)
+        self.assertEqual(V.attente({'version_script': v, 'reussie': m - 86400, 'tentative': m - 86400}, m, v), 6 * 86400)
+        # échec il y a une heure, dernière réussite il y a 10 jours : due un jour après l'échec
+        self.assertEqual(V.attente({'version_script': v, 'reussie': m - 10 * 86400, 'tentative': m - 3600}, m, v), 23 * 3600)
+        # échec récent mais réussite il y a 2 jours : due à la semaine
+        self.assertEqual(V.attente({'version_script': v, 'reussie': m - 2 * 86400, 'tentative': m - 3600}, m, v), 5 * 86400)
 
     def lancer(self, reports=0, version='2.0.0', occupe=False):
         vrai = M.occupe
-        M.occupe = lambda: occupe
+        M.occupe = lambda assistant_compte=True: occupe
         notifications = []
         sys.modules['xbmcgui'].Dialog = lambda: types.SimpleNamespace(notification=lambda *a: notifications.append(a[1]))
         try:
@@ -402,8 +473,8 @@ class ArrierePlan(Base):
         self.lancer(occupe=True)
         self.assertEqual(xbmc.commandes, ['AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,1),30,silent)'])
         xbmc.commandes[:] = []
-        self.lancer(reports=M.REPORTS_MAX, occupe=True)
-        self.assertEqual(xbmc.commandes, [])
+        self.lancer(reports=M.REPORTS_MAX, occupe=True)   # 4 reports : on réessaie le lendemain
+        self.assertEqual(xbmc.commandes, ['AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,0),1440,silent)'])
         self.assertEqual(Faux.demandes, [])        # aucune requête réseau pendant une lecture
 
     def test_notification_une_seule_fois_sans_rien_telecharger(self):
@@ -411,6 +482,7 @@ class ArrierePlan(Base):
         with open(C.MARQUEUR_PACK, 'w') as sortie:
             json.dump({'version_pack': '2.0.0'}, sortie)
         self.assertEqual(self.lancer(), ["Nouvelle interface 2.0.1 disponible : ouvre DaRk-PrOphEt pour l'installer"])
+        self.assertIn('AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,0),10080,silent)', xbmc.commandes)
         self.assertEqual(Faux.demandes, ['/derniere.json'])
         self.assertEqual(self.lancer(), [])        # pas de répétition
         etat = V.lire_verification()
@@ -433,7 +505,8 @@ class ArrierePlan(Base):
         etat = V.lire_verification()
         self.assertIn('tentative', etat)
         self.assertNotIn('reussie', etat)
-        self.assertEqual(xbmc.commandes, [])       # aucune nouvelle tentative programmée
+        # une seule tentative, la suivante dans un jour (pas de boucle)
+        self.assertEqual(xbmc.commandes, ['AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,0),1440,silent)'])
         self.assertFalse(V.due(etat, etat['tentative'] + 3600, '2.0.0'))
 
     def test_signature_invalide_rien_n_est_propose(self):

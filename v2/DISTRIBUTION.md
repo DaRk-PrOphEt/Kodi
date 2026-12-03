@@ -35,15 +35,22 @@ recevoir une interface que son script ne sait pas installer.
 
 - Au démarrage de Kodi, le service lit un petit fichier (`verification.json`) ; rien d'autre (ni réseau, ni zip, ni
   signature), y compris dans l'Allégée.
-- Si une vérification est due (au plus une fois par semaine ; un jour après un échec ; ou tout de suite après une
-  mise à jour du script par Kodi), une alarme de Kodi lance la vérification **10 minutes** après le démarrage.
+- Le service pose une alarme de Kodi pour la prochaine vérification : **10 minutes** après le démarrage si elle est
+  due (au plus une fois par semaine ; un jour après un échec ; ou tout de suite après une mise à jour du script par
+  Kodi), sinon à son échéance. Après chaque vérification, l'alarme se repose d'elle-même (une semaine après une
+  réussite, un jour après un échec) : une box qui reste allumée des semaines vérifie quand même chaque semaine.
+- Kodi souvent arrêté : l'alarme est perdue à l'arrêt et reposée au démarrage suivant ; si Kodi ne reste jamais
+  allumé 10 minutes, la vérification se fait à l'ouverture de l'assistant (ci-dessous). Box en veille : l'alarme
+  attend le réveil (pas de rattrapage multiple).
 - Pendant une lecture, l'assistant ouvert, une installation ou une transaction : report de 30 min, 4 fois au plus,
-  puis abandon jusqu'au démarrage suivant. Aucune boucle en cas de panne réseau (une seule requête, 10 s maximum).
+  puis nouvel essai le lendemain. Aucune boucle en cas de panne réseau (une seule requête, 10 s maximum).
 - Seules les métadonnées (quelques Ko) sont téléchargées : jamais le pack. Une notification discrète, **une seule
   fois par version**, invite à ouvrir DaRk-PrOphEt ; l'installation se fait quand l'utilisateur le décide
   (« Installer la nouvelle interface (x.y.z) » en tête du menu).
-- À l'ouverture de l'assistant, la même information est rafraîchie : 6 s d'attente au plus au total (indicateur
-  d'attente de Kodi), le menu s'affiche ensuite quoi qu'il arrive ; hors ligne, l'étape est simplement passée.
+- À l'ouverture de l'assistant, le menu s'affiche **tout de suite**, d'après les dernières métadonnées acceptées
+  (aucune attente, même hors ligne). La vérification réseau part dans un script séparé que Kodi lance en parallèle
+  (au plus une fois par heure) ; une nouveauté trouvée est signalée par la notification habituelle et apparaît dans
+  le menu à l'ouverture suivante.
 
 ## 2. Les clés
 
@@ -104,23 +111,46 @@ Rien n'est publié par la CI : la mise en ligne est un push sur `main`, fait à 
 6. **Contrôle final en ligne** : `python3 v2/distribution/publier.py verifier --distant
    https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/packs/` (après la durée du cache, voir § 4).
 
-Ordre garanti : les archives sont des fichiers **nouveaux et immuables** (`af3-standard-2.0.1.zip`…) ; l'ancien
-`derniere.json` n'annonce que d'anciennes archives, toujours présentes. Il n'existe donc aucun moment où les
-métadonnées annoncent une archive absente. Dans le dépôt Kodi, `generer_depot.py` garde les 3 dernières versions de
-chaque extension. Les anciens packs (environ 100 Ko chacun) restent dans `v2/packs/` : à chaque publication, on
-retire à la main ceux qui ont plus de 3 versions de retard, **jamais** un pack annoncé par le `derniere.json` en
-ligne.
+Ordre garanti : les archives et les fonds d'écran sont des fichiers **nouveaux et immuables**
+(`af3-standard-2.0.1.zip`… ; un fond modifié doit changer de nom, `preparer` le refuse sinon) ; l'ancien
+`derniere.json` n'annonce que d'anciens fichiers, toujours présents. Il n'existe donc aucun moment où les
+métadonnées annoncent un fichier absent. Dans le dépôt Kodi, `generer_depot.py` garde les 3 dernières versions de
+chaque extension.
 
-Avant l'expiration (365 jours), republier les mêmes packs avec un nouveau numéro (`preparer` puis signer) : la CI
-tourne aussi chaque lundi, même sans push, et **échoue** à partir de 60 jours avant l'expiration (GitHub envoie
-alors un courriel). Sur `main`, la CI exige aussi que le script publié contienne les clés de l'éditeur. Des métadonnées expirées bloquent l'**installation** d'une interface, jamais l'utilisation
-de Kodi.
+**Anciens packs** : `python3 v2/distribution/publier.py anciens` liste ceux qu'on peut retirer (plus de 3 versions
+de retard **et** annoncés ni par la publication locale ni par celle en ligne, lue au moment de la commande). Rien
+n'est supprimé sans `--supprimer` **et** une confirmation tapée (« oui ») ; la suppression part ensuite avec la
+publication suivante (commit).
+
+### Renouveler avant l'expiration (une fois par an, 3 commandes)
+
+Les métadonnées valent 365 jours. La CI tourne chaque lundi, même sans push, et **échoue** à partir de 60 jours
+avant l'expiration (GitHub envoie alors un courriel). Pour renouveler, sans rien changer d'autre :
+
+1. `python3 v2/distribution/publier.py renouveler` (mêmes packs, mêmes fonds, numéro suivant, nouvelles dates ;
+   refuse si autre chose a changé) ;
+2. sur l'ordinateur de l'éditeur : `python3 signer.py signer a-signer.json <cle-principale.pem> dp-principale-AAAA -o derniere.json` ;
+3. `python3 v2/distribution/publier.py recevoir derniere.json`, puis push (accord explicite) et contrôle en ligne.
+
+Des métadonnées expirées bloquent l'**installation** d'une interface, jamais l'utilisation de Kodi.
+
+### CI
+
+Elle tourne sur chaque push, chaque **pull request** (avant fusion) et chaque lundi. Sur `main` et sur toute pull
+request vers `main`, elle exige aussi que le script contienne les clés de l'éditeur. La référence d'intégrité de la
+1.17.8 (`reference-1x.json`) est elle-même protégée par son empreinte écrite dans `controles.py` : la changer
+demande deux gestes volontaires, aucun outil ni test ne peut le faire seul.
 
 ## 4. Cache des serveurs de GitHub
 
 Constaté le 02/12/2026 : `raw.githubusercontent.com` sert avec `Cache-Control: max-age=300` (5 min), GitHub Pages
 avec `max-age=600` (10 min). Pendant ces minutes, un appareil peut lire l'ancien `derniere.json` : sans danger
 (il annonce d'anciennes archives toujours présentes). Le contrôle final se fait donc 10 minutes après le push.
+
+Cohérence : la signature est **dans** `derniere.json` (un seul fichier : contenu et signature ne peuvent pas venir de
+deux versions différentes). Si un serveur de GitHub sert déjà le nouveau `derniere.json` alors qu'un autre ne sert
+pas encore la nouvelle archive, l'appareil reçoit une erreur ou un fichier d'une autre taille : refus propre
+(« relance plus tard »), rien n'est modifié, et l'essai suivant réussit.
 GitHub Pages construit le site avec Jekyll : aucun fichier de `v2/` ne doit commencer par `_` ni contenir de
 balise Liquid (la CI le contrôle), sinon la construction échoue… y compris la page de la 1.x.
 
@@ -129,9 +159,10 @@ balise Liquid (la CI le contrôle), sinon la construction échoue… y compris l
 L'appareil garde dans `confiance.json` (écriture atomique) le numéro et l'empreinte de la dernière publication
 acceptée. Il refuse un numéro inférieur (rejeu d'anciennes métadonnées valides) et un contenu différent sous le même
 numéro. `NUMERO_MIN` (script) fixe un plancher même après effacement des données. Un numéro plus de 1 000 au-dessus
-du dernier accepté est refusé : une clé volée ne peut pas pousser les appareils hors d'atteinte des publications
-suivantes. Une mise à jour interrompue
-peut être relancée : l'acceptation des métadonnées ne vaut pas installation (« dernière version connue » et
+du dernier accepté est refusé s'il n'est signé que par la clé principale : une clé principale volée ne fait avancer
+les appareils que de 1 000 à la fois. La clé de secours n'a pas cette limite : même après plusieurs sauts
+malveillants successifs, elle repasse au-dessus en une publication (en révoquant la principale). Une mise à jour
+interrompue peut être relancée : l'acceptation des métadonnées ne vaut pas installation (« dernière version connue » et
 « version installée » sont distinctes).
 
 ## 6. Perte ou compromission d'une clé
@@ -153,7 +184,8 @@ l'ancienne clé. Le script se met à jour par Kodi (non signé par nos clés), c
 
 ## 7. Ce que la signature protège, et ce qu'elle ne protège pas
 
-Protège : une archive d'interface modifiée, tronquée ou remplacée sur GitHub, en transit ou dans un cache ; des
+Protège : une archive d'interface ou un fond d'écran modifié, tronqué ou remplacé sur GitHub, en transit ou dans un
+cache ; des
 métadonnées falsifiées ; le rejeu d'une ancienne publication ; une interface prévue pour une autre formule ou pour
 un script plus récent.
 
@@ -161,7 +193,6 @@ Ne protège pas :
 
 - **le script lui-même** et le dépôt Kodi : Kodi installe et met à jour les extensions sans vérifier nos signatures.
   Qui peut pousser sur `main` peut publier un script modifié (d'où les recommandations du § 8) ;
-- les **fonds d'écran** (`v2/packs/fonds/`) : téléchargés à part, sans signature (images de taille bornée) ;
 - l'installation initiale : la page d'installation et le zip du dépôt viennent de GitHub Pages, en HTTPS ;
 - les **dépendances tierces** (Arctic Fuse 3, Skin Variables, TMDb Helper, alkoFlix…) : elles viennent des dépôts de
   leurs auteurs et Kodi les met à jour lui-même ; le script ne peut pas bloquer ces mises à jour. La liste `bloques`
@@ -170,17 +201,25 @@ Ne protège pas :
 - un appareil dont l'horloge est très fausse (une date trop ancienne fait accepter des métadonnées expirées, une
   date trop récente les fait refuser) ou dont les données de Kodi ont été effacées (retour au plancher `NUMERO_MIN`).
 
-## 8. Recommandations pour le compte et le dépôt GitHub (à appliquer par l'éditeur)
+## 8. Sécuriser le compte GitHub et protéger `main` (à faire par l'éditeur, 15 minutes)
 
-Rien n'a été modifié dans les réglages GitHub. Recommandations :
+Rien n'a été modifié dans les réglages GitHub. Pas à pas, depuis github.com connecté au compte DaRk-PrOphEt :
 
-- compte : authentification à deux facteurs par clé de sécurité ou application (pas de SMS), codes de secours
-  rangés hors ligne, revue des sessions, des clés SSH et des jetons ; jetons à durée limitée et à portée minimale ;
-- branche `main` : règle de protection (pas de push forcé, pas de suppression, historique linéaire) ; exiger le
-  passage de la CI « v2 » quand le flux de travail le permettra ;
-- Actions : « Read repository contents » par défaut, actions épinglées par empreinte (déjà le cas), aucun secret
-  nécessaire ; Dependabot pour les actions ;
-- Pages : publication depuis `main` / racine, HTTPS forcé.
+1. **Double authentification** : photo de profil > Settings > Password and authentication > Two-factor
+   authentication > Enable. Choisir une application d'authentification (ou une clé de sécurité), **pas les SMS**.
+   Télécharger les codes de secours et les ranger hors ligne (papier), séparément du téléphone.
+2. **Nettoyage des accès** : Settings > Sessions (fermer les sessions inconnues), SSH and GPG keys (retirer les clés
+   inconnues), Developer settings > Personal access tokens (supprimer les jetons inutiles ; les autres : durée
+   limitée, dépôt Kodi seulement), Applications (révoquer les applications inconnues).
+3. **Protéger `main`** : dépôt Kodi > Settings > Rules > Rulesets > New branch ruleset. Nom « main », Enforcement
+   « Active », Target branches « Include default branch ». Cocher : Restrict deletions, Block force pushes,
+   Require linear history. Plus tard, quand la 2.0 sera fusionnée : Require status checks to pass > « controles »
+   (la CI v2). Create.
+4. **Actions** : dépôt > Settings > Actions > General > Workflow permissions : « Read repository contents and
+   packages permissions » ; décocher « Allow GitHub Actions to create and approve pull requests ».
+5. **Pages** : dépôt > Settings > Pages : source « Deploy from a branch », `main` / `(root)`, « Enforce HTTPS » coché.
+6. Facultatif : Settings > Code security > Dependabot version updates pour les actions (proposera les mises à jour
+   des empreintes épinglées ; à relire avant d'accepter).
 
 ## 9. Installation (appareil neuf, par exemple Homatics)
 

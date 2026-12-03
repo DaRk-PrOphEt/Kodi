@@ -52,13 +52,32 @@ def due(etat, maintenant, version_script):
     return maintenant - reussie >= SEMAINE
 
 
+def attente(etat, maintenant, version_script):
+    """Secondes avant que la vérification soit due (0 si elle l'est déjà)."""
+    if due(etat, maintenant, version_script):
+        return 0
+    if etat.get('version_script') != version_script:
+        return max(etat.get('tentative', 0) + 3600 - maintenant, 0)
+    reussie, tentative = etat.get('reussie', 0), etat.get('tentative', 0)
+    if tentative > reussie:
+        return max(max(tentative + APRES_ECHEC, reussie + SEMAINE) - maintenant, 0)
+    return max(reussie + SEMAINE - maintenant, 0)
+
+
+def alarme(minutes, reports=0):
+    """Alarme de Kodi (en mémoire : perdue à l'arrêt, reposée par le service au démarrage suivant)."""
+    import xbmc
+    xbmc.executebuiltin('AlarmClock(%s,RunScript(%s,maj_auto,%d),%d,silent)' % (ALARME, C.ID, reports, minutes))
+
+
 def programmer(formule_installee):
-    """Service, au démarrage de Kodi : ne fait que lire un petit fichier. Si une vérification est due, une
-    alarme de Kodi la lance dans 10 minutes (aucun processus Python n'attend entre-temps)."""
+    """Service, au démarrage de Kodi : ne fait que lire un petit fichier, puis pose une alarme de Kodi pour la
+    prochaine vérification : dans 10 minutes si elle est due, sinon à son échéance (Kodi peut rester allumé
+    des jours). Aucun processus Python n'attend entre-temps."""
     if formule_installee is None:
         return
     import xbmc
-    if not due(lire_verification(), time.time(), xbmc.getInfoLabel('System.AddonVersion(%s)' % C.ID)):
-        return
-    xbmc.executebuiltin('AlarmClock(%s,RunScript(%s,maj_auto,0),%d,silent)' % (ALARME, C.ID, DEMARRAGE))
-    kodi.debug('vérification des mises à jour dans %d min' % DEMARRAGE)
+    secondes = attente(lire_verification(), time.time(), xbmc.getInfoLabel('System.AddonVersion(%s)' % C.ID))
+    minutes = max(DEMARRAGE, -(-int(secondes) // 60))
+    alarme(minutes)
+    kodi.debug('vérification des mises à jour dans %d min' % minutes)

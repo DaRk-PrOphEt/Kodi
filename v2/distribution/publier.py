@@ -6,6 +6,11 @@ un push sur main, fait seulement avec l'accord explicite de l'éditeur (voir v2/
   python3 v2/distribution/publier.py preparer [--numero N] [--emis AAAA-MM-JJ] [--jours 365] [--revoquer ID]
         écrit v2/distribution/a-signer.json : packs en place (version, taille, SHA-256), version du script, versions
         bloquées (v2/distribution/bloques.json). À signer par l'éditeur avec signer.py, sur son ordinateur.
+  python3 v2/distribution/publier.py renouveler [--jours 365]
+        avant l'expiration : mêmes packs et fonds, numéro suivant, nouvelles dates -> a-signer.json (à signer).
+  python3 v2/distribution/publier.py anciens [--supprimer] [--hors-ligne]
+        liste les packs retirables (plus de 3 versions de retard ET annoncés ni par la publication locale ni par
+        celle en ligne) ; --supprimer demande une confirmation explicite.
   python3 v2/distribution/publier.py recevoir <derniere.json signé>
         contrôle complet (ci-dessous) puis copie dans v2/packs/derniere.json.
   python3 v2/distribution/publier.py verifier [--fichier F] [--distant URL] [--cles-test] [--alerte]
@@ -14,11 +19,13 @@ un push sur main, fait seulement avec l'accord explicite de l'éditeur (voir v2/
         (contrôle final après publication).
 """
 import argparse
+import base64
 import datetime
 import hashlib
 import io
 import json
 import os
+import re
 import sys
 import urllib.request
 import zipfile
@@ -40,7 +47,6 @@ def generateur():
 
 def lire_charge(fichier):
     """Contenu signé d'un derniere.json (sans vérifier : pour le numéro précédent seulement)."""
-    import base64
     with open(fichier, 'rb') as source:
         return json.loads(base64.b64decode(json.loads(source.read())['charge']))
 
@@ -56,11 +62,23 @@ def entree_pack(chemin, formule):
             'taille': len(octets), 'script_min': manifeste['script_min']}
 
 
+def fonds_publies():
+    """Fonds d'écran distribués (v2/packs/fonds) : {fichier: {sha256, taille}}."""
+    dossier = os.path.join(K.PACKS, 'fonds')
+    fonds = {}
+    for nom in sorted(os.listdir(dossier)) if os.path.isdir(dossier) else ():
+        with open(os.path.join(dossier, nom), 'rb') as source:
+            octets = source.read()
+        fonds[nom] = {'sha256': hashlib.sha256(octets).hexdigest(), 'taille': len(octets)}
+    return fonds
+
+
 def preparer(numero=None, emis=None, jours=365, revoquer=()):
     generer, definition = generateur()
     if generer.principal(['--verifier']) != 0:
         raise K.Erreur('packs différents de la définition : relancer generer.py (nouvelle VERSION_PACK)')
-    precedent = lire_charge(K.METADONNEES)['numero'] if os.path.isfile(K.METADONNEES) else 0
+    avant = lire_charge(K.METADONNEES) if os.path.isfile(K.METADONNEES) else {}
+    precedent = avant.get('numero', 0)
     numero = numero or precedent + 1
     if numero <= precedent:
         raise K.Erreur('numéro %d : la publication en place porte déjà le n° %d' % (numero, precedent))
@@ -70,12 +88,50 @@ def preparer(numero=None, emis=None, jours=365, revoquer=()):
     contenu = {'type': 'dark-prophet2/derniere', 'numero': numero, 'emis': emis, 'expire': expire,
                'script': {'version': K.fiche(K.SCRIPT).get('version')},
                'packs': {f: entree_pack(os.path.join(K.PACKS, generer.nom_pack(f)), f) for f in definition.FORMULES},
-               'bloques': bloques, 'cles_revoquees': sorted(revoquer)}
+               'fonds': fonds_publies(), 'bloques': bloques, 'cles_revoquees': sorted(revoquer)}
+    for nom, fond in (avant.get('fonds') or {}).items():
+        if nom in contenu['fonds'] and contenu['fonds'][nom] != fond:
+            # Un appareil peut lire l'ancien derniere.json et le nouveau fichier (caches) : jamais deux images sous un nom.
+            raise K.Erreur('fond %s modifié sous le même nom : le publier sous un nouveau nom' % nom)
     charge = json.dumps(contenu, ensure_ascii=False, sort_keys=True, indent=1).encode('utf-8') + b'\n'
     verifier_contenu(contenu, K.modules_du_script(), avec_archives=True)
     with open(A_SIGNER, 'wb') as sortie:
         sortie.write(charge)
     return contenu, hashlib.sha256(charge).hexdigest()
+
+
+def renouveler(jours=365):
+    """Avant l'expiration : mêmes packs, mêmes fonds, nouveau numéro et nouvelles dates. Refuse si quelque chose
+    d'autre a changé (c'est alors une vraie publication : `preparer`)."""
+    if not os.path.isfile(K.METADONNEES):
+        raise K.Erreur('aucune publication en place à renouveler')
+    avant = lire_charge(K.METADONNEES)
+    contenu, empreinte = preparer(jours=jours)
+    for cle in ('packs', 'fonds', 'script', 'bloques'):
+        if contenu.get(cle) != avant.get(cle):
+            os.remove(A_SIGNER)
+            raise K.Erreur('%s a changé depuis la publication n° %d : utiliser « preparer »' % (cle, avant['numero']))
+    return contenu, empreinte
+
+
+GARDER_PACKS = 3
+
+
+def anciens_packs(references=()):
+    """Packs de v2/packs qu'on peut retirer : plus de GARDER_PACKS versions de retard pour leur formule ET annoncés
+    par aucune des métadonnées `references` (contenus signés : celle en place, celle en ligne…)."""
+    gardes = {p['fichier'] for c in references for p in (c.get('packs') or {}).values()}
+    par_formule = {}
+    for nom in os.listdir(K.PACKS):
+        m = re.match(r'^af3-([a-z]+)-(\d+\.\d+\.\d+)\.zip$', nom)
+        if m:
+            par_formule.setdefault(m.group(1), []).append((K.version(m.group(2)), nom))
+    retirables = []
+    for versions in par_formule.values():
+        for _, nom in sorted(versions, reverse=True)[GARDER_PACKS:]:
+            if nom not in gardes:
+                retirables.append(nom)
+    return sorted(retirables)
 
 
 def verifier_contenu(contenu, m, avec_archives=True, lire=None):
@@ -102,6 +158,10 @@ def verifier_contenu(contenu, m, avec_archives=True, lire=None):
         raison = m.archives.verifier_pack(zipfile.ZipFile(io.BytesIO(octets)), formule, contenu['script']['version'], pack['version'])
         if raison:
             raise K.Erreur('%s refusé par le script : %s' % (pack['fichier'], raison))
+    for nom, fond in (contenu.get('fonds') or {}).items() if avec_archives else ():
+        octets = (lire or (lambda n: open(os.path.join(K.PACKS, n), 'rb').read()))('fonds/' + nom)
+        if len(octets) != fond['taille'] or hashlib.sha256(octets).hexdigest() != fond['sha256']:
+            raise K.Erreur('fond %s différent de celui annoncé' % nom)
     restant = (datetime.date.fromisoformat(contenu['expire']) - datetime.datetime.now(datetime.timezone.utc).date()).days
     if restant < 0:
         raise K.Erreur('publication expirée depuis le %s : les appareils la refusent (republier)' % contenu['expire'])
@@ -148,6 +208,12 @@ def principal(arguments=None):
     a.add_argument('--emis')
     a.add_argument('--jours', type=int, default=365)
     a.add_argument('--revoquer', action='append', default=[])
+    n = s.add_parser('renouveler')
+    n.add_argument('--jours', type=int, default=365)
+    an = s.add_parser('anciens')
+    an.add_argument('--distant', default='https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/packs/')
+    an.add_argument('--hors-ligne', action='store_true', help='sans lire la publication en ligne')
+    an.add_argument('--supprimer', action='store_true', help='supprime après confirmation (tape oui)')
     r = s.add_parser('recevoir')
     r.add_argument('fichier')
     v = s.add_parser('verifier')
@@ -163,6 +229,30 @@ def principal(arguments=None):
                                                                      contenu['emis'], contenu['expire'], empreinte))
             for formule, pack in sorted(contenu['packs'].items()):
                 print('  %-9s %s  %s' % (formule, pack['fichier'], pack['sha256'][:16]))
+            return 0
+        if a.commande == 'renouveler':
+            contenu, empreinte = renouveler(a.jours)
+            print('%s écrit : renouvellement n° %d (mêmes packs), %s -> %s, sha256 %s. À signer comme d\'habitude.'
+                  % (os.path.relpath(A_SIGNER, K.RACINE), contenu['numero'], contenu['emis'], contenu['expire'], empreinte))
+            return 0
+        if a.commande == 'anciens':
+            references = [lire_charge(K.METADONNEES)] if os.path.isfile(K.METADONNEES) else []
+            if not a.hors_ligne:
+                # La publication en ligne compte aussi : elle peut encore être servie par les caches.
+                enveloppe = urllib.request.urlopen(a.distant.rstrip('/') + '/derniere.json', timeout=30).read()
+                references.append(json.loads(base64.b64decode(json.loads(enveloppe)['charge'])))
+            retirables = anciens_packs(references)
+            if not retirables:
+                print('aucun ancien pack à retirer')
+                return 0
+            taille = sum(os.path.getsize(os.path.join(K.PACKS, nom)) for nom in retirables)
+            print('Packs retirables (%d Ko), annoncés par aucune métadonnée lue :' % (taille // 1024))
+            for nom in retirables:
+                print('  ' + nom)
+            if a.supprimer and input('Supprimer ces fichiers ? (tape oui) ').strip().lower() == 'oui':
+                for nom in retirables:
+                    os.remove(os.path.join(K.PACKS, nom))
+                print('supprimés : à committer avec la prochaine publication')
             return 0
         if a.commande == 'recevoir':
             contenu, valides, avertissements = verifier(a.fichier)

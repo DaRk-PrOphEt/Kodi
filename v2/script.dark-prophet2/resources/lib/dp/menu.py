@@ -44,7 +44,7 @@ def _afficher():
     if ecarts:
         kodi.log('incohérence : %s' % ' ; '.join(ecarts))
     formule = formules.retenue()
-    mises_a_jour.verifier_a_l_ouverture(formule, installation.version_script())
+    mises_a_jour.lancer_a_l_ouverture(formule)
     trouvee = mises_a_jour.disponible(formule)
     lignes = entrees(ecarts, trouvee and trouvee[0])
     choix = kodi.dialog().select(C.TITRE, [libelle for libelle, _, _ in lignes])

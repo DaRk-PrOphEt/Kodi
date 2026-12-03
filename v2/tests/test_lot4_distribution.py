@@ -47,6 +47,39 @@ class ClesDeTest(unittest.TestCase):
             shutil.rmtree(dossier)
 
 
+class Reference1x(unittest.TestCase):
+    def test_reference_protegee_par_son_empreinte(self):
+        import controles
+        self.assertEqual(K.sha256(controles.REFERENCE), controles.REFERENCE_SHA256)
+        vrai = controles.REFERENCE
+        copie = tempfile.mktemp()
+        try:
+            with open(vrai, 'rb') as source, open(copie, 'wb') as sortie:
+                sortie.write(source.read().replace(b'"commit"', b'"commit" ', 1))
+            controles.REFERENCE = copie
+            self.assertEqual(controles.isolation([]), ['reference-1x.json modifiée (empreinte différente de REFERENCE_SHA256)'])
+        finally:
+            controles.REFERENCE = vrai
+            os.remove(copie)
+
+
+class AnciensPacks(unittest.TestCase):
+    def test_jamais_un_pack_encore_annonce(self):
+        dossier = tempfile.mkdtemp()
+        vrai = K.PACKS
+        try:
+            for v in ('2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4'):
+                open(os.path.join(dossier, 'af3-standard-%s.zip' % v), 'w').close()
+            open(os.path.join(dossier, 'af3-full-2.0.0.zip'), 'w').close()
+            K.PACKS = dossier
+            self.assertEqual(publier.anciens_packs(), ['af3-standard-2.0.0.zip', 'af3-standard-2.0.1.zip'])
+            annoncee = {'packs': {'standard': {'fichier': 'af3-standard-2.0.0.zip'}}}   # p. ex. encore en ligne
+            self.assertEqual(publier.anciens_packs([annoncee]), ['af3-standard-2.0.1.zip'])
+        finally:
+            K.PACKS = vrai
+            shutil.rmtree(dossier)
+
+
 @unittest.skipUnless(shutil.which('openssl') and b'LibreSSL' not in subprocess.run(['openssl', 'version'], capture_output=True).stdout,
                      'OpenSSL 3 absent')
 class Creation(unittest.TestCase):

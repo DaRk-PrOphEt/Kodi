@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Fond d'écran de l'interface (une image fixe : aucun effet sur la fluidité). Le choix est retenu pour les
 mises à jour. Le reste de l'interface (menus, rubriques, menu Options) vient des packs de chaque formule."""
+import hashlib
 import os
 import re
 from http.client import HTTPException
@@ -18,12 +19,17 @@ SANS = 'aucun'
 
 
 def telecharger_fond(fichier):
-    """Télécharge un fond d'écran du dépôt. Renvoie son chemin, ou None s'il est introuvable."""
+    """Télécharge un fond d'écran publié, vérifié contre la taille et l'empreinte signées (métadonnées). Renvoie son
+    chemin ; sinon l'image déjà en place s'il y en a une, ou None."""
+    from dp import mises_a_jour
     cible = os.path.join(C.NOS_DONNEES, fichier)
+    publie = mises_a_jour.fond_publie(fichier)
     try:
-        donnees = archives.telecharger(C.PACKS_URL + 'fonds/' + fichier, C.IMAGE_MAX_TELECHARGE)
-        if donnees is None:
-            raise OSError('image trop grosse')
+        if publie is None:
+            raise OSError('fond absent des métadonnées signées')
+        donnees = archives.telecharger(C.PACKS_URL + 'fonds/' + fichier, publie['taille'])
+        if donnees is None or len(donnees) != publie['taille'] or hashlib.sha256(donnees).hexdigest() != publie['sha256']:
+            raise OSError('image différente de celle publiée')
         os.makedirs(C.NOS_DONNEES, exist_ok=True)
         # Reçu en entier, écrit à côté puis renommé : une coupure ne laisse pas une image tronquée.
         with open(cible + '.tmp', 'wb') as sortie:
