@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Outil de l'éditeur, à lancer sur SON ordinateur (pas sur le NUC, pas dans la CI) : clés Ed25519 et signature des
-métadonnées de mise à jour de DaRk-PrOphEt 2. Autonome : Python 3.8+ et OpenSSL 3 (ou 1.1.1), rien d'autre.
+métadonnées de mise à jour de DaRk-PrOphEt 2. Autonome : Python 3.8+ et OpenSSL 3 (pkeyutl -rawin), rien d'autre.
 Toute la cryptographie est faite par OpenSSL ; ce fichier ne fait qu'enchaîner ses commandes.
 
-  python3 signer.py creer principale <dossier>     clé principale, chiffrée par une phrase de passe (demandée deux fois)
-  python3 signer.py creer secours <dossier>        clé de secours (à ranger AILLEURS que la principale)
+  python3 signer.py creer principale <dossier> [rang]  clé principale, chiffrée par une phrase de passe (demandée deux fois) ;
+                                                   rang 2, 3… pour une clé de remplacement la même année (dp-principale-AAAA-2)
+  python3 signer.py creer secours <dossier> [rang]     clé de secours (à ranger AILLEURS que la principale)
   python3 signer.py publique <cle.pem>             affiche la clé publique (à transmettre : elle n'a rien de secret)
   python3 signer.py signer <a-signer.json> <cle.pem> <identifiant> [<cle2.pem> <identifiant2>] -o derniere.json
   python3 signer.py verifier <derniere.json> <identifiant>=<clé publique hex> [...]
@@ -63,11 +64,11 @@ def phrase(confirmer=False):
     return texte.encode('utf-8')
 
 
-def creer(role, dossier, phrase_de_passe, annee=None):
+def creer(role, dossier, phrase_de_passe, annee=None, rang=None):
     """Clé Ed25519 neuve, écrite seulement chiffrée (PKCS#8, AES-256-CBC, PBKDF2-HMAC-SHA512). La clé en clair ne
     passe que par un tube entre deux commandes OpenSSL."""
     import datetime
-    identifiant = 'dp-%s-%s' % (role, annee or datetime.date.today().year)
+    identifiant = 'dp-%s-%s' % (role, annee or datetime.date.today().year) + ('-%d' % rang if rang and rang > 1 else '')
     cible = os.path.join(dossier, identifiant + '.pem')
     if os.path.exists(cible):
         raise Erreur('%s existe déjà : on n\'écrase jamais une clé' % cible)
@@ -180,8 +181,11 @@ def principal(arguments):
         verifier_openssl()
         if commande == 'essai':
             return 0 if essai() else 1
-        if commande == 'creer' and len(reste) == 2 and reste[0] in ('principale', 'secours'):
-            identifiant, cle, pub = creer(reste[0], reste[1], phrase(confirmer=True))
+        if commande == 'creer' and len(reste) in (2, 3) and reste[0] in ('principale', 'secours'):
+            rang = int(reste[2]) if len(reste) == 3 and reste[2].isdigit() else None
+            if len(reste) == 3 and not rang:
+                raise Erreur('rang : un nombre (2 pour la deuxième clé de l\'année)')
+            identifiant, cle, pub = creer(reste[0], reste[1], phrase(confirmer=True), rang=rang)
             print('Clé créée : %s (chiffrée)\nIdentifiant : %s\nClé publique : %s' % (cle, identifiant, pub))
             print("Transmets l'identifiant et la clé publique (rien de secret). Sauvegarde le fichier .pem chiffré hors "
                   "ligne (voir DISTRIBUTION.md) ; la phrase de passe se garde à part.")

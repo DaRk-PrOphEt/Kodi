@@ -82,8 +82,10 @@ def reparer():
 
 
 def ancienne_version():
-    """La 1.x (script ou dépôt) encore installée : la 2.0 ne s'installe pas à côté, et ne la supprime jamais."""
-    return [addon_id for addon_id in C.ANCIENNE_VERSION if kodi.installe(addon_id)]
+    """La 1.x (script ou dépôt) encore installée, même désactivée (Addons.GetAddonDetails la voit) : la 2.0 ne
+    s'installe pas à côté, et ne la supprime jamais."""
+    return [addon_id for addon_id in C.ANCIENNE_VERSION
+            if kodi.installe(addon_id) or (kodi.rpc('Addons.GetAddonDetails', {'addonid': addon_id}) or {}).get('addon')]
 
 
 def mettre_a_jour():

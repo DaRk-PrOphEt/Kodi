@@ -77,7 +77,7 @@ def verifier_signature(cle_publique, donnees, signature):
 
 def ouvrir(fichier, cles, revoquees=()):
     """Vérifie le fichier publié et renvoie (charge lue, octets de la charge, identifiants des clés valides).
-    Lève Refus si aucune signature valide d'une clé connue et non révoquée n'est présente."""
+    `revoquees` : clés publiques (hex, minuscules) révoquées. Lève Refus si aucune signature valide d'une clé connue et non révoquée n'est présente."""
     if not isinstance(fichier, (bytes, bytearray)) or len(fichier) > FICHIER_MAX:
         raise Refus('fichier de mise à jour absent ou trop gros')
     try:
@@ -99,7 +99,7 @@ def ouvrir(fichier, cles, revoquees=()):
             raise Refus('signature mal formée')
         identifiant = entree.get('cle')
         octets = _base64(entree.get('signature'), 64)
-        if identifiant not in connues or identifiant in revoquees:
+        if identifiant not in connues or connues[identifiant][1].hex() in revoquees:   # révoquée = la clé, pas son nom
             continue
         if verifier_signature(connues[identifiant][1], charge, octets):
             valides.append(identifiant)

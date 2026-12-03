@@ -125,7 +125,7 @@ def liquide(fichiers):
 def versions():
     erreurs = []
     valeurs = K.constantes_du_script()
-    publiques = {h for _, h in valeurs.get('CLES_PUBLIQUES', {}).values()}
+    publiques = {h.lower() for _, h in valeurs.get('CLES_PUBLIQUES', {}).values()}
     if publiques & K.cles_de_test() or any(i.startswith('test') for i in valeurs.get('CLES_PUBLIQUES', {})):
         erreurs.append('clé de TEST dans CLES_PUBLIQUES')
     script = K.version(K.fiche(K.SCRIPT).get('version'))

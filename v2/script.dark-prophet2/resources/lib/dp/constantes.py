@@ -53,7 +53,7 @@ METADONNEES = 'derniere.json'
 # Vide tant que l'éditeur n'a pas créé ses clés : aucune mise à jour d'interface n'est alors acceptée. Une clé de
 # test n'a jamais sa place ici (contrôlé par la CI et par v2/distribution/generer_depot.py).
 CLES_PUBLIQUES = {}
-CLES_REVOQUEES = ()
+CLES_REVOQUEES = ()   # clés publiques (hex) révoquées : refusées même si une clé neuve reprend leur nom
 # Numéro des métadonnées publiées avec cette version du script : jamais moins, même sur un appareil neuf.
 NUMERO_MIN = 0
 # La 1.x (autre identifiant, autre dépôt) : la 2.0 ne s'installe pas à côté.

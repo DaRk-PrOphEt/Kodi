@@ -168,9 +168,9 @@ class Enveloppe(unittest.TestCase):
                 self.refus(fichier, motif=motif)
 
     def test_cle_revoquee_refusee(self):
-        self.refus(T.signer(T.charge()), revoquees={'test-principale'}, motif='clé inconnue')
+        self.refus(T.signer(T.charge()), revoquees={T.PUBLIQUES_HEX['test-principale']}, motif='clé inconnue')
         # l'autre clé reste valable
-        self.assertEqual(S.ouvrir(T.signer(T.charge(), ('test-principale', 'test-secours')), T.CLES, {'test-principale'})[2],
+        self.assertEqual(S.ouvrir(T.signer(T.charge(), ('test-principale', 'test-secours')), T.CLES, {T.PUBLIQUES_HEX['test-principale']})[2],
                          ['test-secours'])
 
     def test_liste_de_cles_mal_saisie(self):

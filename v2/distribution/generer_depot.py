@@ -44,7 +44,7 @@ def controler_script(dossier, publication, autoriser_cles_test):
     cles = valeurs.get('CLES_PUBLIQUES')
     if not isinstance(cles, dict):
         raise K.Erreur('CLES_PUBLIQUES illisible')
-    if not autoriser_cles_test and ({h for _, h in cles.values()} & K.cles_de_test() or any(i.startswith('test') for i in cles)):
+    if not autoriser_cles_test and ({h.lower() for _, h in cles.values()} & K.cles_de_test() or any(i.startswith('test') for i in cles)):
         raise K.Erreur('une clé de TEST est dans CLES_PUBLIQUES : jamais dans une version publiée')
     if publication:
         if not cles or not any(r == 'principale' for r, _ in cles.values()) or not any(r == 'secours' for r, _ in cles.values()):

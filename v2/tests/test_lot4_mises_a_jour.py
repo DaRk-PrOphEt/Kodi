@@ -2,6 +2,7 @@
 """Lot 4 : métadonnées signées, protection contre les retours arrière, pack versionné vérifié, vérification
 hebdomadaire en arrière-plan. Sans Kodi (un petit serveur local joue GitHub) :
     python3 -I v2/tests/test_lot4_mises_a_jour.py"""
+import base64
 import hashlib
 import json
 import os
@@ -173,13 +174,32 @@ class Metadonnees(Base):
                     M.accepter(T.signer(T.charge(**dict({'packs': {'standard': bon}}, **valeurs))))
         self.assertEqual(M.lire_confiance()['numero'], 0)
 
+    def test_revocation_porte_sur_la_cle_pas_sur_son_nom(self):
+        """Clé principale volée et révoquée ; sa remplaçante reprend le même nom : elle est acceptée, l'ancienne non."""
+        M.accepter(self.publier(numero=1, noms=('test-secours',), cles_revoquees=['test-principale']))
+        remplacante = dict(T.CLES, **{'test-principale': ('principale', T.PUBLIQUES_HEX['test-inconnue'])})
+        charge = base64.b64decode(json.loads(self.publier(numero=2))['charge'])
+        fichier = T.signer(charge, ('test-inconnue',), ('test-principale',))
+        self.assertEqual(M.accepter(fichier, cles=remplacante)['numero'], 2)
+        with self.assertRaises(M.Refus):   # l'ancienne clé, même sous son nom d'origine
+            M.accepter(self.publier(numero=3))
+
+    def test_numero_invraisemblable_refuse(self):
+        M.accepter(self.publier(numero=5))
+        with self.assertRaises(M.Refus) as e:
+            M.accepter(self.publier(numero=5 + M.SAUT_MAX + 1))
+        self.assertIn('invraisemblable', str(e.exception))
+        self.assertEqual(M.accepter(self.publier(numero=5 + M.SAUT_MAX))['numero'], 5 + M.SAUT_MAX)
+        with self.assertRaises(M.Refus):   # plus de 4300 chiffres : illisible, refusé sans planter
+            M.accepter(T.signer(T.charge().replace(b'"numero":1', b'"numero":' + b'9' * 5000)))
+
     def test_revocation_par_la_cle_de_secours_seulement(self):
         # Signée par la principale : la révocation (ici de la secours) est ignorée.
         M.accepter(self.publier(numero=1, cles_revoquees=['test-secours']))
         self.assertEqual(M.lire_confiance()['revoquees'], [])
         # Signée par la secours : la principale est révoquée, durablement.
         M.accepter(self.publier(numero=2, noms=('test-secours',), cles_revoquees=['test-principale', 'test-secours']))
-        self.assertEqual(M.lire_confiance()['revoquees'], ['test-principale'])
+        self.assertEqual(M.lire_confiance()['revoquees'], [T.PUBLIQUES_HEX['test-principale']])
         with self.assertRaises(M.Refus):
             M.accepter(self.publier(numero=3))
         self.assertEqual(M.accepter(self.publier(numero=3, noms=('test-secours',)))['numero'], 3)
@@ -313,6 +333,22 @@ class Disponible(Base):
         self.assertIn('2.0.1 minimum, tu as la 2.0.0', messages[0])
 
 
+class Ouverture(Base):
+    def test_duree_bornee_et_indicateur(self):
+        """Serveur qui ne répond pas : l'assistant n'attend pas plus que la limite, l'indicateur est fermé."""
+        lent = threading.Event()
+        vrai = M._verifier_a_l_ouverture
+        M._verifier_a_l_ouverture = lambda *a: lent.wait(5)
+        try:
+            debut = time.time()
+            M.verifier_a_l_ouverture(d.FORMULES['standard'], '2.0.0', limite=0.3)
+            self.assertLess(time.time() - debut, 2)
+        finally:
+            M._verifier_a_l_ouverture = vrai
+            lent.set()
+        self.assertEqual(xbmc.commandes, ['ActivateWindow(busydialognocancel)', 'Dialog.Close(busydialognocancel)'])
+
+
 class ArrierePlan(Base):
     MAINTENANT = 1_800_000_000
 
@@ -349,6 +385,17 @@ class ArrierePlan(Base):
         finally:
             M.occupe = vrai
         return notifications
+
+    def test_stockage_plein_ni_exception_ni_requete(self):
+        self.publier()
+        V.VERIFICATION = os.path.join(SANDBOX, 'pas-de-dossier', 'fichier-bloquant')
+        os.makedirs(os.path.dirname(os.path.dirname(V.VERIFICATION)), exist_ok=True)
+        open(os.path.dirname(V.VERIFICATION), 'w').close()   # un fichier à la place du dossier : écriture impossible
+        try:
+            self.assertEqual(self.lancer(), [])
+        finally:
+            os.remove(os.path.dirname(V.VERIFICATION))
+        self.assertEqual(Faux.demandes, [])
 
     def test_reportee_pendant_une_lecture_quatre_fois_au_plus(self):
         self.publier()

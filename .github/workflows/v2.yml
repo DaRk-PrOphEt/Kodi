@@ -9,6 +9,8 @@ on:
     branches: [main, v2]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'   # chaque lundi : expiration des métadonnées signées, même sans push
 
 permissions:
   contents: read
@@ -40,8 +42,11 @@ jobs:
         run: python v2/distribution/generer_depot.py --verifier
       - name: Métadonnées signées (signature, empreintes, versions, expiration)
         run: |
-          if [ -f v2/packs/derniere.json ]; then python v2/distribution/publier.py verifier
+          if [ -f v2/packs/derniere.json ]; then python v2/distribution/publier.py verifier --alerte
           else echo "Pas encore de métadonnées signées (v2/packs/derniere.json)."; fi
+      - name: Publication (sur main seulement) : clés de l'éditeur présentes dans le script publié
+        if: github.ref == 'refs/heads/main'
+        run: python v2/distribution/generer_depot.py --verifier --publication
       - name: Isolation 1.x / 2.x, secrets, fichiers interdits, clés de test, GitHub Pages
         run: python v2/distribution/controles.py
       - name: Outil de signature de l'éditeur (clé jetable)

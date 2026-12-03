@@ -8,7 +8,7 @@ un push sur main, fait seulement avec l'accord explicite de l'éditeur (voir v2/
         bloquées (v2/distribution/bloques.json). À signer par l'éditeur avec signer.py, sur son ordinateur.
   python3 v2/distribution/publier.py recevoir <derniere.json signé>
         contrôle complet (ci-dessous) puis copie dans v2/packs/derniere.json.
-  python3 v2/distribution/publier.py verifier [--fichier F] [--distant URL] [--cles-test]
+  python3 v2/distribution/publier.py verifier [--fichier F] [--distant URL] [--cles-test] [--alerte]
         signature (clés du script), règles du script lui-même, archives présentes et identiques à celles annoncées,
         cohérence avec le script et le générateur ; --distant : les mêmes contrôles sur les fichiers servis en ligne
         (contrôle final après publication).
@@ -110,6 +110,12 @@ def verifier_contenu(contenu, m, avec_archives=True, lire=None):
     return avertissements
 
 
+def controler_revocation(contenu, valides, cles, m):
+    """Une révocation n'a d'effet sur les appareils que signée par la clé de secours : sinon, refus ici."""
+    if contenu.get('cles_revoquees') and 'secours' not in m.signature.roles(valides, cles):
+        raise K.Erreur("révocation signée sans la clé de secours : les appareils l'ignoreraient")
+
+
 def verifier(fichier=K.METADONNEES, distant=None, cles_test=False):
     m = K.modules_du_script()
     if distant:
@@ -148,6 +154,7 @@ def principal(arguments=None):
     v.add_argument('--fichier', default=K.METADONNEES)
     v.add_argument('--distant')
     v.add_argument('--cles-test', action='store_true')
+    v.add_argument('--alerte', action='store_true', help='échec si une expiration approche (CI hebdomadaire)')
     a = p.parse_args(arguments)
     try:
         if a.commande == 'preparer':
@@ -159,6 +166,8 @@ def principal(arguments=None):
             return 0
         if a.commande == 'recevoir':
             contenu, valides, avertissements = verifier(a.fichier)
+            m = K.modules_du_script()
+            controler_revocation(contenu, valides, m.constantes.CLES_PUBLIQUES, m)
             if os.path.isfile(K.METADONNEES) and lire_charge(K.METADONNEES)['numero'] >= contenu['numero']:
                 raise K.Erreur('n° %d déjà dépassé par la publication en place' % contenu['numero'])
             with open(a.fichier, 'rb') as source, open(K.METADONNEES, 'wb') as sortie:
@@ -167,6 +176,10 @@ def principal(arguments=None):
         else:
             contenu, valides, avertissements = verifier(a.fichier, a.distant, a.cles_test)
             print('métadonnées valides : n° %d, signées par %s' % (contenu['numero'], ', '.join(valides)))
+            if a.alerte and avertissements:
+                for avertissement in avertissements:
+                    print('ATTENTION : %s' % avertissement)
+                return 1
         for avertissement in avertissements:
             print('ATTENTION : %s' % avertissement)
         return 0

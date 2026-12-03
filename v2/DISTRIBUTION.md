@@ -42,8 +42,8 @@ recevoir une interface que son script ne sait pas installer.
 - Seules les métadonnées (quelques Ko) sont téléchargées : jamais le pack. Une notification discrète, **une seule
   fois par version**, invite à ouvrir DaRk-PrOphEt ; l'installation se fait quand l'utilisateur le décide
   (« Installer la nouvelle interface (x.y.z) » en tête du menu).
-- À l'ouverture de l'assistant, une requête de 5 s maximum rafraîchit la même information ; hors ligne, l'étape est
-  simplement passée.
+- À l'ouverture de l'assistant, la même information est rafraîchie : 6 s d'attente au plus au total (indicateur
+  d'attente de Kodi), le menu s'affiche ensuite quoi qu'il arrive ; hors ligne, l'étape est simplement passée.
 
 ## 2. Les clés
 
@@ -67,7 +67,7 @@ Règles :
 
 ### Créer les clés (une fois)
 
-Prérequis : Python 3.8+ et OpenSSL 3 (macOS : `brew install openssl@3` ; LibreSSL ne sait pas signer en Ed25519).
+Prérequis : Python 3.8+ et OpenSSL 3, pas 1.1.1 (macOS : `brew install openssl@3` ; LibreSSL ne sait pas signer en Ed25519).
 Seul `v2/distribution/signer.py` est nécessaire sur l'ordinateur de l'éditeur.
 
 1. S'entraîner : `python3 signer.py essai` (clé jetable, rien n'est gardé).
@@ -106,11 +106,14 @@ Rien n'est publié par la CI : la mise en ligne est un push sur `main`, fait à 
 
 Ordre garanti : les archives sont des fichiers **nouveaux et immuables** (`af3-standard-2.0.1.zip`…) ; l'ancien
 `derniere.json` n'annonce que d'anciennes archives, toujours présentes. Il n'existe donc aucun moment où les
-métadonnées annoncent une archive absente. Les 3 dernières versions des packs et des extensions sont gardées ; les
-plus anciennes sont retirées à la publication suivante (pas de croissance sans fin).
+métadonnées annoncent une archive absente. Dans le dépôt Kodi, `generer_depot.py` garde les 3 dernières versions de
+chaque extension. Les anciens packs (environ 100 Ko chacun) restent dans `v2/packs/` : à chaque publication, on
+retire à la main ceux qui ont plus de 3 versions de retard, **jamais** un pack annoncé par le `derniere.json` en
+ligne.
 
 Avant l'expiration (365 jours), republier les mêmes packs avec un nouveau numéro (`preparer` puis signer) : la CI
-prévient 60 jours avant. Des métadonnées expirées bloquent l'**installation** d'une interface, jamais l'utilisation
+tourne aussi chaque lundi, même sans push, et **échoue** à partir de 60 jours avant l'expiration (GitHub envoie
+alors un courriel). Sur `main`, la CI exige aussi que le script publié contienne les clés de l'éditeur. Des métadonnées expirées bloquent l'**installation** d'une interface, jamais l'utilisation
 de Kodi.
 
 ## 4. Cache des serveurs de GitHub
@@ -125,18 +128,23 @@ balise Liquid (la CI le contrôle), sinon la construction échoue… y compris l
 
 L'appareil garde dans `confiance.json` (écriture atomique) le numéro et l'empreinte de la dernière publication
 acceptée. Il refuse un numéro inférieur (rejeu d'anciennes métadonnées valides) et un contenu différent sous le même
-numéro. `NUMERO_MIN` (script) fixe un plancher même après effacement des données. Une mise à jour interrompue
+numéro. `NUMERO_MIN` (script) fixe un plancher même après effacement des données. Un numéro plus de 1 000 au-dessus
+du dernier accepté est refusé : une clé volée ne peut pas pousser les appareils hors d'atteinte des publications
+suivantes. Une mise à jour interrompue
 peut être relancée : l'acceptation des métadonnées ne vaut pas installation (« dernière version connue » et
 « version installée » sont distinctes).
 
 ## 6. Perte ou compromission d'une clé
 
-- **Clé principale perdue** (fichier ou phrase) : créer `dp-principale-<année>-2`, publier un script dont
+- **Clé principale perdue** (fichier ou phrase) : créer une nouvelle clé (`python3 signer.py creer principale
+  <dossier> 2` donne `dp-principale-<année>-2` si l'année est la même), publier un script dont
   `CLES_PUBLIQUES` contient la nouvelle clé ; ce script passe par le dépôt Kodi, donc arrive sans signature de pack.
   Les métadonnées suivantes sont signées par la nouvelle clé.
 - **Clé principale compromise** : publier des métadonnées signées par la **clé de secours** avec
   `publier.py preparer --revoquer dp-principale-AAAA` (révocation mémorisée par chaque appareil qui les lit), et un
-  script qui retire la clé et l'ajoute à `CLES_REVOQUEES`.
+  script qui retire la clé et ajoute sa **clé publique** (hex) à `CLES_REVOQUEES`. `publier.py recevoir` refuse une
+  révocation qui ne serait pas signée par la clé de secours (les appareils l'ignoreraient). Les appareils retiennent
+  la clé publique révoquée, pas son nom : une clé neuve qui reprendrait le même nom n'est pas touchée.
 - **Clé de secours perdue** : en créer une autre, publier un script qui la remplace (le faire tant que la principale
   est saine).
 
@@ -153,6 +161,7 @@ Ne protège pas :
 
 - **le script lui-même** et le dépôt Kodi : Kodi installe et met à jour les extensions sans vérifier nos signatures.
   Qui peut pousser sur `main` peut publier un script modifié (d'où les recommandations du § 8) ;
+- les **fonds d'écran** (`v2/packs/fonds/`) : téléchargés à part, sans signature (images de taille bornée) ;
 - l'installation initiale : la page d'installation et le zip du dépôt viennent de GitHub Pages, en HTTPS ;
 - les **dépendances tierces** (Arctic Fuse 3, Skin Variables, TMDb Helper, alkoFlix…) : elles viennent des dépôts de
   leurs auteurs et Kodi les met à jour lui-même ; le script ne peut pas bloquer ces mises à jour. La liste `bloques`

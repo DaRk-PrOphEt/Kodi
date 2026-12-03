@@ -37,6 +37,8 @@ SHA256 = re.compile(r'^[0-9a-f]{64}$')
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 # Des métadonnées valent au plus ce temps : au-delà, plus d'installation depuis elles (Kodi reste utilisable).
 VALIDITE_MAX = 400
+SAUT_MAX = 1000   # écart maximal entre deux numéros de publication acceptés
+OUVERTURE_MAX = 6   # secondes d'attente au plus à l'ouverture de l'assistant
 # Une version bloquée l'est au plus ce temps : une dépendance ne peut jamais bloquer indéfiniment.
 BLOCAGE_MAX = 120
 DELAI_RESEAU = 10
@@ -120,7 +122,7 @@ def accepter(fichier, cles=None, aujourdhui=None):
     signé. Lève Refus sans rien retenir sinon."""
     cles = C.CLES_PUBLIQUES if cles is None else cles
     etat = lire_confiance()
-    revoquees = set(etat.get('revoquees') or ()) | set(C.CLES_REVOQUEES)
+    revoquees = set(etat.get('revoquees') or ()) | {h.lower() for h in C.CLES_REVOQUEES}
     try:
         contenu, charge, valides = signature.ouvrir(fichier, cles, revoquees)
     except signature.Refus as erreur:
@@ -131,6 +133,9 @@ def accepter(fichier, cles=None, aujourdhui=None):
     if contenu['numero'] < plancher:
         raise Refus('Mise à jour refusée : publication plus ancienne que celle déjà acceptée (%d < %d).'
                     % (contenu['numero'], plancher))
+    if contenu['numero'] > plancher + SAUT_MAX:
+        # Une clé volée ne peut pas pousser les appareils hors d'atteinte des publications suivantes.
+        raise Refus('Mise à jour refusée : numéro de publication invraisemblable (%d après %d).' % (contenu['numero'], plancher))
     if contenu['numero'] == etat['numero'] and etat.get('empreinte') and empreinte != etat['empreinte']:
         raise Refus('Mise à jour refusée : contenu différent pour une publication déjà acceptée (n° %d).' % contenu['numero'])
     if (aujourdhui or aujourd_hui()) > date(contenu['expire']):
@@ -139,7 +144,8 @@ def accepter(fichier, cles=None, aujourdhui=None):
     # Seule la clé de secours peut révoquer, et seulement une clé principale : une clé principale volée ne peut
     # pas écarter celle qui sert à la remplacer.
     if 'secours' in signature.roles(valides, cles):
-        revoquees |= {r for r in contenu.get('cles_revoquees', []) if r in cles and cles[r][0] == 'principale'}
+        # Retenue par sa clé publique : une clé neuve qui reprendrait le même nom n'est pas touchée.
+        revoquees |= {cles[r][1].lower() for r in contenu.get('cles_revoquees', []) if r in cles and cles[r][0] == 'principale'}
     try:
         V.ecrire_json(CONFIANCE, {'numero': contenu['numero'], 'empreinte': empreinte, 'revoquees': sorted(revoquees),
                                   'contenu': contenu})
@@ -277,7 +283,25 @@ def occupe():
             or transactions.transaction_en_attente(C.ADDON_DATA))
 
 
-def verifier_a_l_ouverture(formule, version_script):
+def verifier_a_l_ouverture(formule, version_script, limite=OUVERTURE_MAX):
+    """Même vérification, dans un fil : l'assistant n'attend jamais plus de `limite` secondes au total (la
+    recherche du nom du serveur n'est pas couverte par le délai réseau), avec l'indicateur d'attente de Kodi."""
+    if formule is None:
+        return
+    import threading
+    import xbmc
+    fil = threading.Thread(target=_verifier_a_l_ouverture, args=(formule, version_script), daemon=True)
+    xbmc.executebuiltin('ActivateWindow(busydialognocancel)')
+    try:
+        fil.start()
+        fil.join(limite)
+    finally:
+        xbmc.executebuiltin('Dialog.Close(busydialognocancel)')
+    if fil.is_alive():
+        kodi.log('vérification à l\'ouverture : plus de %d s, le menu s\'affiche sans attendre' % limite)
+
+
+def _verifier_a_l_ouverture(formule, version_script):
     """Assistant : une requête courte (5 s au plus) pour proposer la nouvelle interface dans le menu. Une panne
     réseau ne fait que passer cette étape."""
     if formule is None:
@@ -295,6 +319,16 @@ def verifier_a_l_ouverture(formule, version_script):
         kodi.log('vérification des mises à jour : %r' % erreur)
 
 
+def noter(etat):
+    """verification.json ; un stockage plein ne doit pas faire échouer le script lancé par l'alarme."""
+    try:
+        V.ecrire_json(V.VERIFICATION, etat)
+        return True
+    except OSError as erreur:
+        kodi.log('vérification des mises à jour : %r' % erreur)
+        return False
+
+
 def verifier_en_arriere_plan(reports, version_script, formule):
     """Lancée par l'alarme. Reportée (30 min, 4 fois au plus) pendant une lecture ou une opération. Une seule
     requête, délai de 10 s ; prévient une seule fois par version, sans rien télécharger d'autre."""
@@ -305,14 +339,15 @@ def verifier_en_arriere_plan(reports, version_script, formule):
         return
     etat = V.lire_verification()
     etat.update(tentative=int(time.time()), version_script=version_script)
-    V.ecrire_json(V.VERIFICATION, etat)
+    if not noter(etat):
+        return   # tentative non mémorisée : pas de requête, sinon elle se répéterait à chaque démarrage
     try:
         telecharger_metadonnees()
     except Refus as erreur:
         kodi.log('vérification des mises à jour : %s' % erreur)
         return
     etat['reussie'] = int(time.time())
-    V.ecrire_json(V.VERIFICATION, etat)
+    noter(etat)
     trouvee = disponible(formule)
     if trouvee is None:
         return
@@ -328,4 +363,4 @@ def verifier_en_arriere_plan(reports, version_script, formule):
     import xbmcgui
     xbmcgui.Dialog().notification(C.TITRE, message, 'special://home/addons/%s/icon.png' % C.ID, 8000, False)
     etat['prevenu'] = cle
-    V.ecrire_json(V.VERIFICATION, etat)
+    noter(etat)

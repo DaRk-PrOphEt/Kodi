@@ -135,7 +135,8 @@ class Parcours(unittest.TestCase):
         d.choisir_fond = lambda redemander=True: None
         d.appliquer_ici = lambda archive, formule, version, apres=None: self.journal.append(('appliquer', formule.cle)) or True
         self.rpc = []
-        d.rpc = lambda methode, params=None: self.rpc.append((methode, params)) or {'addon': {'enabled': True}}
+        d.rpc = lambda methode, params=None: self.rpc.append((methode, params)) or (
+            {} if (params or {}).get('addonid') in d.ANCIENNE_VERSION else {'addon': {'enabled': True}})
 
     def tearDown(self):
         for nom, valeur in self.vrais.items():
@@ -170,11 +171,19 @@ class Parcours(unittest.TestCase):
         self.assertIn('installation de Kodi propre', self.messages[-1])
         self.assertIn("rien de l'ancienne version n'est supprimé", self.messages[-1])
 
+    def test_ancienne_version_desactivee_vue_aussi(self):
+        """1.x désactivée : System.HasAddon ne la voit pas forcément, JSON-RPC si ; refus quand même."""
+        d.rpc = lambda methode, params=None: {'addon': {'enabled': False}} if (params or {}).get('addonid') == 'repository.dark-prophet' else {}
+        d.installer()
+        self.assertEqual(self.journal, [])
+        self.assertIn('installation de Kodi propre', self.messages[-1])
+
     def test_dependance_bloquee_apres_installation_interface_intacte(self):
         contenu = dict(CONTENU, bloques=[{'id': d.SKIN, 'versions': ['3.6.2'], 'jusqu_au': '2099-01-01', 'raison': 'test'}])
         d.obtenir_pack = lambda formule, version: ('ARCHIVE', {}, contenu)
         vrai = d.rpc
-        d.rpc = lambda m, p=None: {'addon': {'version': '3.6.2'}} if m == 'Addons.GetAddonDetails' else vrai(m, p)
+        d.rpc = lambda m, p=None: ({'addon': {'version': '3.6.2'}} if (p or {}).get('addonid') not in d.ANCIENNE_VERSION else {}) \
+            if m == 'Addons.GetAddonDetails' else vrai(m, p)
         d.aujourd_hui = lambda: d.date('2026-12-02')
         try:
             d.installer()

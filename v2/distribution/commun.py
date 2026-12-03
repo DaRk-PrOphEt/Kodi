@@ -63,7 +63,7 @@ def cles_de_test():
     import sys
     sys.path.insert(0, os.path.join(V2, 'tests'))
     import cles_test
-    return set(cles_test.PUBLIQUES_HEX.values())
+    return {h.lower() for h in cles_test.PUBLIQUES_HEX.values()}
 
 
 def zipper_dossier(dossier, addon_id, cible):
