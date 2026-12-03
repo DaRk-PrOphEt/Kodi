@@ -303,6 +303,10 @@ REGLAGES_COMMUNS = {
 }
 REGLAGES = {
     'allegee': dict(REGLAGES_COMMUNS, **{
+        # Cible vide : AF3 ne dessine aucune mise en avant et sélectionne d'office la première rangée (accès
+        # rapides) au démarrage, sans rien de notre côté (lot 5 ; avec une cible, la sélection restait sur une mise en
+        # avant vide et les accès rapides étaient rejetés en bas de l'écran).
+        'HomeSwitcher.Home.Spotlight.Target': '',
         'HomeSwitcher.Home.Spotlight.Path': 'noop', 'HomeSwitcher.Home.Spotlight.Label': 'None',
         'HomeSwitcher.home.Spotlight.Limit': '', 'HomeSwitcher.home.Spotlight.icon': '',
         'tmdbhelper.enableblur': 'false', 'background.disablevideo': 'true', 'spotlight.enableslide': 'false',

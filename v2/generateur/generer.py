@@ -138,7 +138,7 @@ def controler(formule, contenu):
                     raise PackInvalide('%s : rangée dynamique dans l\'Allégée (%s)' % (chemin, e.get('label')))
     if formule == 'allegee':
         valeurs = {s.get('id'): (s.text or '') for s in ElementTree.fromstring(contenu[REGLAGES]).iter('setting')}
-        if valeurs.get('HomeSwitcher.Home.Spotlight.Path') != 'noop':
+        if valeurs.get('HomeSwitcher.Home.Spotlight.Path') != 'noop' or valeurs.get('HomeSwitcher.Home.Spotlight.Target'):
             raise PackInvalide('Spotlight dans l\'Allégée')
 
 

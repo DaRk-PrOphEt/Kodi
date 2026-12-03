@@ -65,6 +65,11 @@ class Interface(unittest.TestCase):
                 for r in json.loads(c[nom]):
                     self.assertTrue(r['path'].startswith('plugin://script.skinvariables/?info=get_shortcuts_node'), (nom, r['label']))
         self.assertIn('>noop</setting>', c[G.REGLAGES].decode().split('HomeSwitcher.Home.Spotlight.Path')[1][:40])
+        # aucune mise en avant : AF3 sélectionne d'office la première rangée (accès rapides) au démarrage
+        self.assertIn('<setting id="HomeSwitcher.Home.Spotlight.Target" type="string"></setting>', c[G.REGLAGES].decode())
+        for f in ('standard', 'full'):
+            self.assertIn('<setting id="HomeSwitcher.Home.Spotlight.Target" type="string">videos</setting>',
+                          self.c[f][G.REGLAGES].decode())
 
     def test_standard_une_rangee_dynamique_par_grande_rubrique(self):
         for f in ('standard', 'full'):
