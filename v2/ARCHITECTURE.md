@@ -73,6 +73,14 @@ propres à la Full allumées ou éteintes (Kodi n'a pas de désinstallation par 
 pack appliqué en transaction. Si la bascule est interrompue, la reprise (assistant ou service) la termine puis
 note la formule visée ; sinon la visée est oubliée. Pas de pack = rien d'autre ne change.
 
+Composants de la Full hors de la Full : seulement désactivés (réversible, données gardées, retour à la Full sans
+rien retélécharger). Kodi 21 n'offre aucune désinstallation par script (ni JSON-RPC ni commande interne) ; le gain
+mesuré au banc (lot 5) est d'environ 12 Mo, le script ne propose donc rien de plus. Procédure manuelle pour qui
+veut quand même les retirer : Extensions > Mes extensions > Tout > vStream (puis DNS Python, TheIntroDB) >
+Désinstaller ; à la question sur la suppression des données, répondre **Non** (réglages et comptes conservés).
+Une extension dont une autre extension active a besoin ne doit pas être désinstallée (Kodi le signale). Pour
+revenir à la Full, relancer l'installation de la Full : elle réinstalle ce qui manque.
+
 ## Packs et manifeste
 
 Les packs ne sont plus servis à une adresse fixe : le script lit d'abord `v2/packs/derniere.json` (signé Ed25519,
