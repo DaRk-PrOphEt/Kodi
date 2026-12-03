@@ -126,7 +126,6 @@
   <addon id="script.dark-prophet2" name="DaRk-PrOphEt" version="2.0.0" provider-name="DaRk-PrOphEt">
     <requires>
       <import addon="xbmc.python" version="3.0.1" />
-      <import addon="script.module.qrcode" version="6.1.0" optional="true" />
     </requires>
     <extension point="xbmc.python.script" library="default.py">
       <provides>executable</provides>
@@ -142,7 +141,7 @@
     </extension>
     <extension point="xbmc.addon.metadata">
       <summary lang="fr_FR">Arctic Fuse 3, alkoFlix et Catch-up TV configurés par DaRk-PrOphEt</summary>
-      <description lang="fr_FR">Installe Arctic Fuse 3, alkoFlix et Catch-up TV &amp; More avec l'interface de DaRk-PrOphEt, en trois formules : Allégée (menus seulement, pour les boîtiers modestes), Standard (jaquettes, Spotlight et reprise à l'accueil) et Full (Standard + vStream, « Chercher dans vStream » et le bouton « Passer l'intro » de TheIntroDB). Saisie des identifiants de replay depuis un téléphone, chiffrée de bout en bout. Pour une installation propre de Kodi 21.3 Omega (seule version testée).</description>
+      <description lang="fr_FR">Installe Arctic Fuse 3, alkoFlix et Catch-up TV &amp; More avec l'interface de DaRk-PrOphEt, en trois formules : Allégée (menus seulement, pour les boîtiers modestes), Standard (jaquettes, Spotlight et reprise à l'accueil) et Full (Standard + vStream, « Chercher dans vStream » et le bouton « Passer l'intro » de TheIntroDB). Identifiants de replay saisis dans Kodi (télécommande ou clavier). Pour une installation propre de Kodi 21.3 Omega (seule version testée).</description>
       <platform>all</platform>
       <assets>
         <icon>icon.png</icon>

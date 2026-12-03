@@ -1,14 +1,18 @@
-# Saisie par téléphone : solutions étudiées (lot 3, 02/12/2026)
+# Saisie par téléphone : solutions étudiées (lots 2 à 5)
 
-## Décision en place
+## Déci## Décision (lot 5, 03/12/2026) : abandonnée pour la 2.0
 
-Le téléphone ne transmet plus que les **adresses / identifiants** des comptes Catch-up TV (données personnelles mais
-pas secrètes). Aucun champ de mot de passe dans la page ; le script refuse tout autre champ qu'un identifiant, même
-envoyé par une page modifiée. Les mots de passe se saisissent dans Kodi (« Mes identifiants Catch-up TV »).
-Le reste des protections du lot 2 est conservé (session unique de 10 min au plus, jeton de 128 bits, bornes,
-chiffrement de la saisie contre l'écoute du Wi-Fi).
+La saisie depuis un téléphone est **retirée** du script : plus de serveur HTTP de saisie, plus de page JavaScript,
+plus de chiffrement écrit à la main (SHA-256 en mode compteur + HMAC en JavaScript, assimilable à de la
+cryptographie maison), plus de dépendance au module QR code, plus d'entrée de menu. Les identifiants (adresses et
+mots de passe) se saisissent dans Kodi, à la télécommande ou avec un clavier USB/Bluetooth, par « Mes identifiants
+Catch-up TV ». Aucune autre solution complexe n'est recherchée pour la 2.0 : le tableau ci-dessous montre qu'aucune
+option ne réunit simplicité, absence de service en ligne et authentification réelle de Kodi.
 
-## Le problème
+Version précédente (lots 2-3, retirée) : le téléphone transmettait seulement les adresses, chiffrées contre
+l'écoute du Wi-Fi, mais sans protection contre un attaquant actif du réseau local.
+
+roblème
 
 Une page servie en HTTP sur le réseau local peut être **modifiée** par un attaquant actif du même réseau (ARP
 spoofing, point d'accès pirate) : il peut y injecter du code qui lit ce qu'on tape. Seule une **authentification du

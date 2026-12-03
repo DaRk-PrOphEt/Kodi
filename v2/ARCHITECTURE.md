@@ -43,7 +43,6 @@ v2/
 | `interface` | menus Options, fonds, image « Plus », lecteurs TMDb Helper, retour à l'accueil | xbmc |
 | `listes` | rafraîchissement des rangées de reprise / favoris (service) | xbmc |
 | `stockage` | place nécessaire, nettoyage des archives de Kodi, « Nettoyer Kodi » | xbmc |
-| `telephone` | saisie depuis un téléphone : session unique et chiffrée de bout en bout, bornes, arrêt automatique | xbmc, xbmcgui |
 | `catchup` | identifiants Catch-up TV | xbmcaddon, xbmcgui |
 | `recherche` | recherche limitée au catalogue alkoFlix | xbmc, xbmcaddon |
 | `signature` | vérification Ed25519 des métadonnées (python-ecdsa, importé seulement au moment de vérifier), enveloppe, clés révoquées | — |
@@ -129,18 +128,11 @@ premier démarrage : 3-4 appels alkoFlix inutiles mesurés au lot 1).
   Allégée ↔ Standard sans redémarrer. En Allégée, le service ne fait que relire la formule.
 - Coût au repos : un `stat` de 5 fichiers toutes les 5 s, aucune requête à l'interface.
 
-## Saisie par téléphone (`telephone`)
+## Saisie des identifiants
 
-Serveur lancé seulement pendant la fenêtre de saisie, arrêté à sa fermeture et au plus tard après 10 min.
-Adresse = jeton aléatoire de 128 bits (module `secrets`) ; une seule session ; 5 essais erronés → arrêt ;
-requêtes bornées (16 Ko), délai de lecture 10 s, durée totale d'une connexion 30 s, 4 connexions simultanées au
-plus, serveur à fils (une connexion lente ne bloque rien), écoute sur l'adresse du réseau local seulement ; les
-icônes demandées d'office par le navigateur ne comptent pas comme essais ; la fenêtre ne se ferme que sur Retour. Les identifiants déjà enregistrés ne sont jamais renvoyés dans la page.
-Chiffrement de bout en bout : la clé (256 bits) est dans le fragment `#` de l'adresse du QR code, que le navigateur
-n'envoie jamais ; la page chiffre la saisie (SHA-256 en mode compteur + HMAC-SHA256, implémentés en JavaScript
-car WebCrypto est indisponible en HTTP) ; le script vérifie le HMAC puis déchiffre. Protège contre l'écoute du
-Wi-Fi ; ne protège PAS contre un attaquant actif sur le réseau local capable de modifier la page servie en HTTP
-(limite documentée). Aucun secret n'est journalisé.
+Dans Kodi seulement (télécommande ou clavier USB/Bluetooth), par « Mes identifiants Catch-up TV ». La saisie depuis
+un téléphone a été abandonnée pour la 2.0 (aucun serveur de saisie dans le script) : voir
+`ETUDE-SAISIE-TELEPHONE.md`.
 
 ## Stockage et mesures
 
@@ -155,7 +147,6 @@ Wi-Fi ; ne protège PAS contre un attaquant actif sur le réseau local capable d
 | --- | --- |
 | `test_v2_installation.py` | manifeste, formules, parcours d'installation (ordre, visée, reprise), archives de Kodi, modules chargés seuls, service léger, aucun reste de la 1.x |
 | `test_v2_listes.py` | surveillance : démarrage, absence de changement, changements regroupés, lecture, anti-boucle, illisible, formules, vraies bases SQLite |
-| `test_v2_telephone.py` | concordance JavaScript/Python (Node), falsifications, rejeu, bornes, arrêt, journal sans secret, vrai serveur HTTP |
 | `test_lot0_telechargements.py` | 1.x porté : téléchargements bornés, validation des archives |
 | `test_lot1_transactions.py` | 1.x porté : sauvegardes, transactions, coupures à chaque étape, reprise, verrou |
 | `test_lot2.py`, `test_lot3.py` | 1.x porté : verrou multiprocessus, place avant installation |

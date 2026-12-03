@@ -79,6 +79,26 @@ class Manifeste(unittest.TestCase):
         return tampon.getvalue()
 
 
+class AucunServeur(unittest.TestCase):
+    """Saisie par téléphone abandonnée (lot 5) : le script n'ouvre aucun serveur réseau et n'a plus de page web."""
+
+    def test_aucun_serveur_ni_page_de_saisie(self):
+        interdits = ('http.server', 'socketserver', 'HTTPServer', 'socket.bind', '.listen(', 'qrcode', 'telephone')
+        trouves = []
+        for dossier, _, fichiers in os.walk(SOURCE):
+            if os.sep + 'tiers' in dossier:
+                continue
+            for nom in fichiers:
+                chemin = os.path.join(dossier, nom)
+                if nom.endswith(('.js', '.html')):
+                    trouves.append(chemin)
+                elif nom.endswith(('.py', '.xml')):
+                    with open(chemin, encoding='utf-8') as source:
+                        texte = source.read()
+                    trouves += ['%s : %s' % (chemin, m) for m in interdits if m in texte]
+        self.assertEqual(trouves, [])
+
+
 class Formules(unittest.TestCase):
     def test_trois_formules_sur_un_meme_socle(self):
         f = d.FORMULES
@@ -541,7 +561,7 @@ print(','.join(charges))
         r = self.lancer(code)
         self.assertEqual(r.returncode, 0, r.stderr)
         charges = set(r.stdout.strip().split(','))
-        for interdit in ('dp.installation', 'dp.telephone', 'dp.catchup', 'dp.menu', 'dp.archives', 'dp.packs',
+        for interdit in ('dp.installation', 'dp.catchup', 'dp.menu', 'dp.archives', 'dp.packs',
                          'dp.mises_a_jour', 'dp.signature'):
             self.assertNotIn(interdit, charges)
 
