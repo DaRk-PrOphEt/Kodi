@@ -36,6 +36,7 @@ DATE = (2020, 1, 1, 0, 0, 0)
 # Ce qui ne doit jamais se trouver dans un pack.
 INTERDITS = ('api_key', 'alkodicons.coal', 'script.dark-prophet,', 'script.dark-prophet)', 'LoadProfile', 'rmcbfmplay',
              '/storage/', '/home/', 'C:\\', 'password', 'token', 'mdp', '@')
+MEDIAS_SCRIPT = 'special://home/addons/script.dark-prophet2/resources/media/'
 EXTENSIONS_FULL = ('plugin.video.vstream', 'plugin.video.tidb', 'script.module.dnspython')
 
 
@@ -105,7 +106,10 @@ def controler(formule, contenu):
         if not (chemin == REGLAGES or chemin == VUES or (chemin.startswith(NOEUDS) and chemin.endswith('.json'))):
             raise PackInvalide('%s : fichier non autorisé' % chemin)
         texte = octets.decode('utf-8')
-        relatif = texte.replace('special://home/addons/', 'special://')   # chemin Kodi d'une extension, pas un chemin local
+        # Seule exception à « /home/ » : les images livrées avec notre script (logos), adresse Kodi et non chemin local.
+        relatif = texte.replace(MEDIAS_SCRIPT, 'special://')
+        if '/../' in texte:
+            raise PackInvalide('%s : chemin remontant (..)' % chemin)
         for interdit in INTERDITS:
             if interdit in relatif:
                 raise PackInvalide('%s : contient %r' % (chemin, interdit))
@@ -137,8 +141,8 @@ def controler(formule, contenu):
                 if not e.get('path', '').startswith('plugin://script.skinvariables/?info=get_shortcuts_node'):
                     raise PackInvalide('%s : rangée dynamique dans l\'Allégée (%s)' % (chemin, e.get('label')))
     if formule == 'allegee':
-        valeurs = {s.get('id'): (s.text or '') for s in ElementTree.fromstring(contenu[REGLAGES]).iter('setting')}
-        if valeurs.get('HomeSwitcher.Home.Spotlight.Path') != 'noop' or valeurs.get('HomeSwitcher.Home.Spotlight.Target'):
+        valeurs = {s.get('id').lower(): (s.text or '') for s in ElementTree.fromstring(contenu[REGLAGES]).iter('setting')}
+        if valeurs.get('homeswitcher.home.spotlight.path') != 'noop' or valeurs.get('homeswitcher.home.spotlight.target'):
             raise PackInvalide('Spotlight dans l\'Allégée')
 
 

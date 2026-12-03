@@ -202,6 +202,29 @@ class Garde(unittest.TestCase):
             finally:
                 D.rangees = vraie
 
+    def test_chemins_locaux_refuses_medias_du_script_acceptes(self):
+        vraie = D.rangees
+        intrus = D.jaquettes(D.SOUS_MENUS['1101'][1], 'Intrus')
+        for chemin in ('/home/x/image.png', 'special://home/addons/script.dark-prophet/icon.png',
+                       'special://home/addons/script.dark-prophet2/resources/media/../../../userdata/x.png'):
+            D.rangees = lambda formule, chemin=chemin: dict(vraie(formule), **{'1106': [dict(intrus, icon=chemin)]})
+            try:
+                with self.assertRaises(G.PackInvalide, msg=chemin):
+                    G.fabriquer('standard')
+            finally:
+                D.rangees = vraie
+        G.fabriquer('standard')   # les logos livrés avec le script (special://home/addons/script.dark-prophet2/…) passent
+
+    def test_mise_en_avant_dans_l_allegee_refusee(self):
+        vrais = D.REGLAGES['allegee']
+        for cle in ('HomeSwitcher.Home.Spotlight.Target', 'homeswitcher.home.spotlight.target'):
+            D.REGLAGES['allegee'] = dict(vrais, **{cle: 'videos'})
+            try:
+                with self.assertRaises(G.PackInvalide, msg=cle):
+                    G.fabriquer('allegee')
+            finally:
+                D.REGLAGES['allegee'] = vrais
+
     def test_icone_illisible_au_focus_refusee(self):
         vrais = D.sous_menus
         alkoflix = 'image://special%3a%2f%2fhome%2faddons%2fplugin.video.alkoflix%2fresources%2fskins%2fDefault%2fmedia%2fpopular.png/'
