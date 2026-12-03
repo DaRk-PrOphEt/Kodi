@@ -18,7 +18,7 @@ def entrees(ecarts=(), nouvelle=None):
         lignes.append(('Installer la nouvelle interface (%s)' % nouvelle, 'installation', 'mettre_a_jour'))
     lignes += [("Mettre l'interface à jour ou changer de formule" if installee else 'Installer DaRk-PrOphEt',
                 'installation', 'installer')]
-    if installee:
+    if installee and C.FONDS:
         lignes.append(("Changer le fond d'écran", 'interface', 'changer_fond'))
     lignes += [('Mes identifiants Catch-up TV', 'catchup', 'identifiants'),
                ('Nettoyer Kodi', 'stockage', 'nettoyer'),

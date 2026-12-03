@@ -40,7 +40,7 @@ v2/
 | `verrou` | verrou par opération (identifiant, /proc, battement) : Linux, Android, Windows | — |
 | `sauvegardes` | sauvegarde d'avant installation, restauration | — |
 | `packs` | application d'un pack (hors de l'habillage, transaction, sauvegarde), reprise au lancement et au démarrage | xbmc |
-| `interface` | menus Options, fonds, image « Plus », lecteurs TMDb Helper, retour à l'accueil | xbmc |
+| `interface` | menus Options, fonds (aucun distribué en 2.0 : fond natif d'AF3, aussi écran de démarrage fixe ; téléchargement vérifié par les métadonnées signées conservé pour plus tard), image « Plus », lecteurs TMDb Helper, retour à l'accueil | xbmc |
 | `listes` | rafraîchissement des rangées de reprise / favoris (service) | xbmc |
 | `stockage` | place nécessaire, nettoyage des archives de Kodi, « Nettoyer Kodi » | xbmc |
 | `catchup` | identifiants Catch-up TV | xbmcaddon, xbmcgui |

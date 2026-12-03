@@ -13,8 +13,7 @@ from dp import archives
 from dp import constantes as C
 from dp import kodi
 
-FONDS = (('Rouge', 'alkoflix-rouge.jpg'), ('Bleu', 'alkoflix-bleu.jpg'))
-FOND_HABILLAGE = 'special://skin/extras/backgrounds/blur/purple_blur.jpg'   # celui des packs
+FOND_HABILLAGE = 'special://skin/extras/backgrounds/blur/purple_blur.jpg'   # celui des packs, natif d'AF3
 SANS = 'aucun'
 
 
@@ -42,10 +41,10 @@ def telecharger_fond(fichier):
 
 
 def _demander():
-    numero = kodi.dialog().select("Quel fond d'écran ?", [nom for nom, _ in FONDS] + ["Celui d'Arctic Fuse 3"])
+    numero = kodi.dialog().select("Quel fond d'écran ?", [nom for nom, _ in C.FONDS] + ["Celui d'Arctic Fuse 3"])
     if numero < 0:
         return None
-    return FONDS[numero][1] if numero < len(FONDS) else SANS
+    return C.FONDS[numero][1] if numero < len(C.FONDS) else SANS
 
 
 def _retenir(choix):
@@ -55,9 +54,13 @@ def _retenir(choix):
 
 
 def choisir_fond(redemander=True):
-    """Chemin de l'image choisie (téléchargée), ou None pour garder celui du pack."""
+    """Chemin de l'image choisie (téléchargée), ou None pour garder celui du pack (seul choix quand aucun fond
+    n'est distribué : rien n'est demandé)."""
+    if not C.FONDS:
+        _retenir(SANS)
+        return None
     choix = open(C.FICHIER_FOND).read().strip() if os.path.isfile(C.FICHIER_FOND) else ''
-    if redemander or (choix not in [f for _, f in FONDS] and choix != SANS):
+    if redemander or (choix not in [f for _, f in C.FONDS] and choix != SANS):
         choix = _demander() or SANS
         _retenir(choix)
     return None if choix == SANS else telecharger_fond(choix)

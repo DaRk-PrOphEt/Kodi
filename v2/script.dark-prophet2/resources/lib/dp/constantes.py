@@ -80,6 +80,9 @@ NOS_DONNEES = os.path.join(ADDON_DATA, ID)
 SAUVEGARDE = os.path.join(NOS_DONNEES, 'sauvegarde')
 FICHIER_FORMULE = os.path.join(NOS_DONNEES, 'formule')
 FICHIER_FOND = os.path.join(NOS_DONNEES, 'fond')
+# Fonds proposés en plus de celui d'AF3 : (nom affiché, fichier publié dans packs/fonds, vérifié par les
+# métadonnées signées). Aucun en 2.0 (choix du lot 5 : le fond natif, sobre et léger) ; le mécanisme reste prêt.
+FONDS = ()
 ETAT_AVANT = os.path.join(NOS_DONNEES, 'etat_avant.json')
 PAQUETS = xbmcvfs.translatePath('special://home/addons/packages/')
 # Posé par le pack lui-même (même transaction que l'interface) : la formule réellement en place.

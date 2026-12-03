@@ -360,20 +360,20 @@ class Fonds(Base):
     IMAGE = b'\xff\xd8 fond de test \xff\xd9'
 
     def publier_fond(self, octets_publies=None):
-        Faux.reponses['/fonds/alkoflix-rouge.jpg'] = octets_publies or self.IMAGE
-        return self.publier(fonds={'alkoflix-rouge.jpg': {'sha256': hashlib.sha256(self.IMAGE).hexdigest(), 'taille': len(self.IMAGE)}})
+        Faux.reponses['/fonds/fond-essai.jpg'] = octets_publies or self.IMAGE
+        return self.publier(fonds={'fond-essai.jpg': {'sha256': hashlib.sha256(self.IMAGE).hexdigest(), 'taille': len(self.IMAGE)}})
 
     def test_fond_verifie_contre_les_metadonnees(self):
         from dp import interface as I
         vrai, C.NOS_DONNEES = C.NOS_DONNEES, tempfile.mkdtemp(dir=SANDBOX)
         try:
             M.accepter(self.publier_fond())
-            chemin = I.telecharger_fond('alkoflix-rouge.jpg')
+            chemin = I.telecharger_fond('fond-essai.jpg')
             with open(chemin, 'rb') as source:
                 self.assertEqual(source.read(), self.IMAGE)
             os.remove(chemin)
             M.accepter(self.publier_fond(b'\xff\xd8 image remplacee \xff\xd9'))   # fichier changé sur le serveur
-            self.assertIsNone(I.telecharger_fond('alkoflix-rouge.jpg'))
+            self.assertIsNone(I.telecharger_fond('fond-essai.jpg'))
             self.assertIsNone(I.telecharger_fond('pas-publie.jpg'))
             self.assertFalse(os.path.exists(chemin))
         finally:

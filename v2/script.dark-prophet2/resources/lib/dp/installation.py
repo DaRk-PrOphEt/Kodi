@@ -191,7 +191,7 @@ def reinitialiser():
     reglages.retirer_touches()
     reglages.relier_vstream(False)
     shutil.rmtree(C.SAUVEGARDE, ignore_errors=True)
-    for fichier in [C.ETAT_AVANT, C.FICHIER_FORMULE, C.MARQUEUR_PACK, C.FICHIER_FOND] + [os.path.join(C.NOS_DONNEES, f) for _, f in interface.FONDS]:
+    for fichier in [C.ETAT_AVANT, C.FICHIER_FORMULE, C.MARQUEUR_PACK, C.FICHIER_FOND] + [os.path.join(C.NOS_DONNEES, f) for _, f in C.FONDS]:
         try:
             os.remove(fichier)
         except OSError:

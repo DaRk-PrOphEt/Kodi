@@ -530,7 +530,9 @@ class DemarrageFixe(unittest.TestCase):
     """Lot 5 : le fond choisi sert aussi d'écran de démarrage (réglage natif Startup.ImageFolder d'AF3), au lieu de
     la scène animée d'AF3 (environ 160 Mo de mémoire en moins à l'accueil de l'Allégée, au banc)."""
     def setUp(self):
-        self.vrais = {n: getattr(d, n) for n in ('ADDON_DATA', '_demander', '_retenir', 'telecharger_fond')}
+        self.vrais = {n: getattr(d, n) for n in ('ADDON_DATA', '_demander', '_retenir', 'telecharger_fond', 'FONDS', 'retenue')}
+        d.retenue = lambda: 'standard'
+        d.FONDS = (('Essai', 'fond-essai.jpg'),)   # aucun fond distribué en 2.0 : le mécanisme reste testé
         d.ADDON_DATA = tempfile.mkdtemp(dir=SANDBOX)
         os.makedirs(os.path.join(d.ADDON_DATA, d.SKIN))
         self.reglages = os.path.join(d.ADDON_DATA, d.SKIN, 'settings.xml')
@@ -544,22 +546,34 @@ class DemarrageFixe(unittest.TestCase):
             setattr(d, n, v)
 
     def test_installation_pose_fond_et_demarrage(self):
-        d.poser_fond('special://profile/addon_data/script.dark-prophet2/alkoflix-rouge.jpg')
+        d.poser_fond('special://profile/addon_data/script.dark-prophet2/fond-essai.jpg')
         xml = open(self.reglages, encoding='utf-8').read()
-        self.assertIn('<setting id="background.image" type="string">special://profile/addon_data/script.dark-prophet2/alkoflix-rouge.jpg</setting>', xml)
-        self.assertIn('<setting id="startup.imagefolder" type="string">special://profile/addon_data/script.dark-prophet2/alkoflix-rouge.jpg</setting>', xml)
+        self.assertIn('<setting id="background.image" type="string">special://profile/addon_data/script.dark-prophet2/fond-essai.jpg</setting>', xml)
+        self.assertIn('<setting id="startup.imagefolder" type="string">special://profile/addon_data/script.dark-prophet2/fond-essai.jpg</setting>', xml)
 
     def test_changer_de_fond_change_aussi_le_demarrage(self):
-        d._demander, d._retenir = (lambda: 'alkoflix-bleu.jpg'), (lambda choix: None)
-        d.telecharger_fond = lambda choix: '/chemin/alkoflix-bleu.jpg'
+        d._demander, d._retenir = (lambda: 'fond-essai.jpg'), (lambda choix: None)
+        d.telecharger_fond = lambda choix: '/chemin/fond-essai.jpg'
         d.changer_fond()
-        self.assertEqual(sys.modules['xbmc'].commandes, ['Skin.SetString(Background.Image,/chemin/alkoflix-bleu.jpg)',
-                                                         'Skin.SetString(Startup.ImageFolder,/chemin/alkoflix-bleu.jpg)'])
+        self.assertEqual(sys.modules['xbmc'].commandes, ['Skin.SetString(Background.Image,/chemin/fond-essai.jpg)',
+                                                         'Skin.SetString(Startup.ImageFolder,/chemin/fond-essai.jpg)'])
 
     def test_sans_fond_demarrage_sur_le_fond_natif(self):
         d._demander, d._retenir = (lambda: d.SANS), (lambda choix: None)
         d.changer_fond()
         self.assertIn('Skin.SetString(Startup.ImageFolder,%s)' % d.FOND_HABILLAGE, sys.modules['xbmc'].commandes)
+
+    def test_aucun_fond_distribue_rien_demande_fond_natif(self):
+        d.FONDS = ()
+        d._demander = lambda: self.fail('choix demandé sans fond proposé')
+        retenus = []
+        d._retenir = retenus.append
+        self.assertIsNone(d.choisir_fond(redemander=True))
+        self.assertEqual(retenus, [d.SANS])
+        self.assertNotIn('changer_fond', [fonction for _, _, fonction in d.entrees()])
+
+    def test_fond_propose_entree_de_menu_presente(self):
+        self.assertIn('changer_fond', [fonction for _, _, fonction in d.entrees()])
 
     def test_socle_des_packs_demarrage_fixe(self):
         socle = open(os.path.join(RACINE, 'generateur', 'socle', 'settings.xml'), encoding='utf-8').read()
