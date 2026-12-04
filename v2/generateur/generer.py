@@ -26,7 +26,7 @@ import definition as D  # noqa: E402
 
 VERSION_PACK = '2.0.0'
 SCRIPT_MIN = '2.0.0'
-HABILLAGE = {'skin.arctic.fuse.3': '3.6.1', 'script.skinvariables': '2.3.15'}   # versions avec lesquelles les packs sont testés
+HABILLAGE = {'skin.arctic.fuse.3': '3.6.3', 'script.skinvariables': '2.3.15'}   # versions avec lesquelles les packs sont testés (banc, lot 5 : 3.6.2 et 3.6.3)
 SORTIE = os.path.join(os.path.dirname(ICI), 'packs')
 NOEUDS = 'addon_data/script.skinvariables/nodes/%s/' % D.SKIN
 REGLAGES = 'addon_data/%s/settings.xml' % D.SKIN
