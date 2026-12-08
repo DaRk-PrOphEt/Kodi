@@ -447,17 +447,18 @@ class Archives(unittest.TestCase):
         self.vrais = (d.PAQUETS, d.rpc)
         d.PAQUETS = tempfile.mkdtemp(dir=SANDBOX)
         for nom in ('skin.arctic.fuse.3-3.6.1.zip', 'skin.arctic.fuse.3-3.5.10.zip', 'plugin.video.alkoflix-2.4.0.zip',
-                    'inconnu.zip', 'notes.txt'):
+                    'script.module.six-1.16.0 matrix.1.zip', 'inconnu.zip', 'notes.txt'):
             with open(os.path.join(d.PAQUETS, nom), 'wb') as f:
                 f.write(b'x' * 1000)
         d.rpc = lambda m, p=None: {'addons': [{'addonid': SKIN, 'version': '3.6.1'},
-                                              {'addonid': 'plugin.video.alkoflix', 'version': '2.4.0'}]}
+                                              {'addonid': 'plugin.video.alkoflix', 'version': '2.4.0'},
+                                              {'addonid': 'script.module.six', 'version': '1.16.0+matrix.1'}]}
 
     def tearDown(self):
         d.PAQUETS, d.rpc = self.vrais
 
     def test_seules_les_versions_installees_partent(self):
-        self.assertEqual(d.nettoyer_paquets_installes(), 2000)
+        self.assertEqual(d.nettoyer_paquets_installes(), 3000)   # dont l'archive au « + » changé en espace par Kodi
         self.assertEqual(sorted(os.listdir(d.PAQUETS)), ['inconnu.zip', 'notes.txt', 'skin.arctic.fuse.3-3.5.10.zip'])
 
 

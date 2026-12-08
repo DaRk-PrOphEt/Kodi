@@ -18,7 +18,7 @@ TAILLES_ARCTIC = {C.SKIN: 70, 'resource.images.arctic.splash': 160, 'resource.im
                   'resource.font.inter.unicode': 40, C.TMDBHELPER: 25}
 # Le reste : alkoFlix et ses bases (82 Mo au premier usage), Catch-up TV et ses logos, langue, YouTube, modules.
 TAILLE_RESTE = 220
-ARCHIVE = re.compile(r'^(?P<id>.+)-(?P<version>\d[\w.+~-]*)\.zip$')
+ARCHIVE = re.compile(r'^(?P<id>.+)-(?P<version>\d[\w.+~ -]*)\.zip$')   # Kodi écrit « 1.0.0 matrix.1 » pour 1.0.0+matrix.1
 
 
 def evaluer_place():
@@ -79,7 +79,7 @@ def nettoyer_paquets_installes():
     libere = 0
     for fichier in glob.glob(os.path.join(C.PAQUETS, '*.zip')):
         trouve = ARCHIVE.match(os.path.basename(fichier))
-        if not trouve or installees.get(trouve.group('id')) != trouve.group('version'):
+        if not trouve or installees.get(trouve.group('id')) != trouve.group('version').replace(' ', '+'):
             continue
         try:
             taille = os.path.getsize(fichier)
