@@ -193,7 +193,7 @@ def verifier(fichier=K.METADONNEES, distant=None, cles_test=False):
     else:
         cles = m.constantes.CLES_PUBLIQUES
     try:
-        contenu, charge, valides = m.signature.ouvrir(enveloppe, cles, set(m.constantes.CLES_REVOQUEES))
+        contenu, charge, valides = m.signature.ouvrir(enveloppe, cles, {h.lower() for h in m.constantes.CLES_REVOQUEES})   # comme l'appareil (mises_a_jour.accepter)
     except m.signature.Refus as erreur:
         raise K.Erreur('signature : %s' % erreur)
     avertissements = verifier_contenu(contenu, m, True, lire)

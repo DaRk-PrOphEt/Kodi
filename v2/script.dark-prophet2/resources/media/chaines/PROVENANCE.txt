@@ -1,4 +1,7 @@
 francetv.png et 6play.png : variantes des logos de resource.images.catchuptvandmore 1.0.32 (GPL-2.0,
 https://github.com/Catch-up-TV-and-More/resource.images.catchuptvandmore), logo recoloré en blanc et posé sur un
 bandeau sombre pour rester lisible sur les tuiles d'Arctic Fuse 3, choisies (blanches) ou non (lot 5).
+Ces deux images modifiées sont redistribuées sous la même licence, GPL-2.0 : texte complet dans LICENSE-GPL-2.0.txt
+(copie de celui de resource.images.catchuptvandmore). Les noms et logos France TV et 6play restent des marques de
+leurs détenteurs ; ils servent seulement à désigner le service ouvert par la tuile, comme dans Catch-up TV & More.
 Les fichiers d'origine de Catch-up TV ne sont pas modifiés ; TF1+ et L'Équipe utilisent directement les leurs.

@@ -228,9 +228,11 @@ class Metadonnees(Base):
         self.assertEqual(M.accepter(self.publier(numero=3, noms=('test-secours',)))['numero'], 3)
 
     def test_stockage_plein_refus_propre(self):
-        os.makedirs(M.CONFIANCE + '.tmp')   # écriture impossible
-        with self.assertRaises(M.Refus) as e:
-            M.accepter(self.publier())
+        from unittest import mock
+        fichier = self.publier()
+        with mock.patch.object(os, 'replace', mock.Mock(side_effect=OSError(28, 'No space left on device'))):   # écriture impossible
+            with self.assertRaises(M.Refus) as e:
+                M.accepter(fichier)
         self.assertIn('stockage plein', str(e.exception))
 
     def test_etat_illisible_traite_comme_appareil_neuf(self):
@@ -387,6 +389,27 @@ class Fonds(Base):
 
 
 class Ouverture(Base):
+    def test_ecritures_simultanees_du_meme_fichier(self):
+        """Vérification lancée à l'ouverture et installation choisie aussitôt : deux écritures en même temps."""
+        cible = os.path.join(C.NOS_DONNEES, 'simultane.json')
+        erreurs = []
+
+        def ecrire(n):
+            try:
+                for i in range(200):
+                    V.ecrire_json(cible, {'n': n, 'i': i})
+            except OSError as e:
+                erreurs.append(e)
+        fils = [threading.Thread(target=ecrire, args=(n,)) for n in range(2)]
+        for f in fils:
+            f.start()
+        for f in fils:
+            f.join()
+        self.assertEqual(erreurs, [])
+        with open(cible) as source:
+            self.assertEqual(json.load(source)['i'], 199)
+        self.assertEqual([f for f in os.listdir(C.NOS_DONNEES) if f.endswith('.tmp')], [])
+
     def test_menu_sans_attente_verification_en_parallele(self):
         """L'assistant ne fait aucune requête : il demande à Kodi de lancer la vérification à part, au plus 1×/heure."""
         Faux.demandes[:] = []

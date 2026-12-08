@@ -631,6 +631,23 @@ print(','.join(charges))
                         self.assertNotIn(motif, texte, '%s dans %s' % (motif, f))
 
 
+
+class MenuEcritureImpossible(unittest.TestCase):
+    def test_message_clair_sans_trace_python(self):
+        """Une action du menu qui ne peut pas écrire (stockage plein) : message, pas d'« Erreur de script »."""
+        from unittest import mock
+        from dp import installation, menu, mises_a_jour, stockage
+        messages = []
+        lignes = [l for l, _, _ in menu.entrees()]
+        d.dialog = types.SimpleNamespace(select=lambda titre, l, **k: lignes.index('Nettoyer Kodi'), ok=lambda *a: messages.append(a[-1]))
+        with mock.patch.object(installation, 'diagnostic', lambda: []), \
+                mock.patch.object(mises_a_jour, 'lancer_a_l_ouverture', lambda f: False), \
+                mock.patch.object(mises_a_jour, 'disponible', lambda f: None), \
+                mock.patch.object(stockage, 'nettoyer', mock.Mock(side_effect=OSError(28, 'No space left on device'))):
+            menu._afficher()
+        self.assertEqual(len(messages), 1)
+        self.assertIn('stockage plein', messages[0])
+
 if __name__ == '__main__':
     try:
         unittest.main(verbosity=1)

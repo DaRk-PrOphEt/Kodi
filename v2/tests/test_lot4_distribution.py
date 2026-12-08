@@ -26,6 +26,21 @@ class Revocation(unittest.TestCase):
         publier.controler_revocation({'cles_revoquees': ['test-principale']}, ['test-principale', 'test-secours'], T.CLES, M)
         publier.controler_revocation({'cles_revoquees': []}, ['test-principale'], T.CLES, M)
 
+    def test_cle_revoquee_en_majuscules_refusee_comme_sur_l_appareil(self):
+        dossier = tempfile.mkdtemp()
+        garde = M.constantes.CLES_REVOQUEES
+        try:
+            fichier = os.path.join(dossier, 'derniere.json')
+            with open(fichier, 'wb') as sortie:
+                sortie.write(T.signer(b'{}', ('test-principale',)))
+            M.constantes.CLES_REVOQUEES = (T.PUBLIQUES_HEX['test-principale'].upper(),)
+            with self.assertRaises(K.Erreur) as e:
+                publier.verifier(fichier, cles_test=True)
+            self.assertIn('signature', str(e.exception))
+        finally:
+            M.constantes.CLES_REVOQUEES = garde
+            shutil.rmtree(dossier)
+
 
 class ClesDeTest(unittest.TestCase):
     def test_reconnues_meme_en_majuscules(self):

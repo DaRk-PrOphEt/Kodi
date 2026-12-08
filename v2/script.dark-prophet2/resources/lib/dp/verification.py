@@ -6,6 +6,7 @@ Au plus une fois par semaine, jamais avant 10 min après le démarrage, une seul
 un jour après un échec : aucune boucle si le réseau est en panne. La vérification elle-même est dans mises_a_jour."""
 import json
 import os
+import threading
 import time
 
 from dp import constantes as C
@@ -21,7 +22,7 @@ ALARME = 'dark-prophet2-maj'
 def ecrire_json(chemin, valeur):
     """Écrit à côté, force l'écriture sur le support, puis remplace : jamais de fichier à moitié écrit."""
     os.makedirs(os.path.dirname(chemin), exist_ok=True)
-    provisoire = chemin + '.tmp'
+    provisoire = '%s.%d-%d.tmp' % (chemin, os.getpid(), threading.get_ident())   # deux écritures simultanées (ouverture + installation)
     with open(provisoire, 'w', encoding='utf-8') as sortie:
         json.dump(valeur, sortie)
         sortie.flush()

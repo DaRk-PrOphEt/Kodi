@@ -56,3 +56,7 @@ def _afficher():
     except transactions.PackNonApplique as erreur:
         kodi.log('réglages non appliqués : %s' % erreur)
         kodi.dialog().ok(C.TITRE, str(erreur))
+    except OSError as erreur:   # écriture refusée par l'appareil (stockage plein ou protégé)
+        kodi.log('écriture impossible : %r' % erreur)
+        kodi.dialog().ok(C.TITRE, "Kodi n'a pas pu écrire ses fichiers (stockage plein ?).[CR]Libère de la place puis relance "
+                                  "DaRk-PrOphEt : il proposera de réparer l'installation si besoin.")
