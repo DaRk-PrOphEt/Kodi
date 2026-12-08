@@ -649,6 +649,29 @@ class MenuEcritureImpossible(unittest.TestCase):
         self.assertEqual(len(messages), 1)
         self.assertIn('stockage plein', messages[0])
 
+
+class RetourSurArcticFuse(unittest.TestCase):
+    def test_attend_la_fin_de_l_ecran_de_demarrage(self):
+        """Après un retour sur Arctic Fuse 3, la main n'est rendue (message éventuel) qu'une fois son écran de
+        démarrage refermé : sinon Kodi reste sur l'image de démarrage (lot 6, échec de mise à jour)."""
+        xbmc = sys.modules['xbmc']
+        conditions, ecran = [], [3]   # écran de démarrage encore visible pendant 3 lectures
+
+        def visible(condition):
+            conditions.append(condition)
+            if condition == '!Window.IsVisible(startup)':
+                ecran[0] -= 1
+                return ecran[0] < 0
+            return False
+        vrai, vrai_rpc = (xbmc.getCondVisibility, xbmc.habillage), d.rpc
+        try:
+            xbmc.getCondVisibility, xbmc.habillage = visible, 'skin.estuary'
+            d.rpc = lambda m, p=None: setattr(xbmc, 'habillage', SKIN) or {}
+            self.assertTrue(d.changer_habillage(SKIN))
+        finally:
+            (xbmc.getCondVisibility, xbmc.habillage), d.rpc = vrai, vrai_rpc
+        self.assertEqual(conditions.count('!Window.IsVisible(startup)'), 4)
+
 if __name__ == '__main__':
     try:
         unittest.main(verbosity=1)

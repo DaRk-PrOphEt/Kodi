@@ -98,6 +98,9 @@ def changer_habillage(skin):
     for _ in range(40):
         if xbmc.getSkinDir() == skin:
             xbmc.sleep(2000)
+            # Arctic Fuse 3 rouvre son écran de démarrage et ne le quitte qu'à la fin de son script d'ouverture :
+            # un message affiché avant l'en empêche et Kodi reste sur l'image de démarrage (lot 6, banc).
+            attendre('!Window.IsVisible(startup)', 20)
             return True
         if moniteur.waitForAbort(0.5):
             return False
