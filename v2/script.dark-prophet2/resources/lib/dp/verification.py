@@ -4,6 +4,7 @@ réseau, ni zip, ni signature) : le service le charge à chaque démarrage, y co
 
 Au plus une fois par semaine, jamais avant 10 min après le démarrage, une seule tentative par démarrage, pas avant
 un jour après un échec : aucune boucle si le réseau est en panne. La vérification elle-même est dans mises_a_jour."""
+import glob
 import json
 import os
 import threading
@@ -20,14 +21,29 @@ ALARME = 'dark-prophet2-maj'
 
 
 def ecrire_json(chemin, valeur):
-    """Écrit à côté, force l'écriture sur le support, puis remplace : jamais de fichier à moitié écrit."""
+    """Écrit à côté, force l'écriture sur le support, puis remplace : jamais de fichier à moitié écrit. Le fichier
+    provisoire est propre à chaque écriture (ouverture et installation peuvent écrire en même temps) ; il est retiré
+    si l'écriture échoue, et ceux laissés par un arrêt brutal (plus d'une heure) sont retirés à l'écriture suivante."""
     os.makedirs(os.path.dirname(chemin), exist_ok=True)
-    provisoire = '%s.%d-%d.tmp' % (chemin, os.getpid(), threading.get_ident())   # deux écritures simultanées (ouverture + installation)
-    with open(provisoire, 'w', encoding='utf-8') as sortie:
-        json.dump(valeur, sortie)
-        sortie.flush()
-        os.fsync(sortie.fileno())
-    os.replace(provisoire, chemin)
+    for ancien in glob.glob(glob.escape(chemin) + '.*.tmp'):
+        try:
+            if os.path.getmtime(ancien) < time.time() - 3600:
+                os.remove(ancien)
+        except OSError:
+            pass
+    provisoire = '%s.%d-%d.tmp' % (chemin, os.getpid(), threading.get_ident())
+    try:
+        with open(provisoire, 'w', encoding='utf-8') as sortie:
+            json.dump(valeur, sortie)
+            sortie.flush()
+            os.fsync(sortie.fileno())
+        os.replace(provisoire, chemin)
+    except BaseException:
+        try:
+            os.remove(provisoire)
+        except OSError:
+            pass
+        raise
 
 
 def lire_verification():

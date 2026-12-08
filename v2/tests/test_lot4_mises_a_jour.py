@@ -410,6 +410,20 @@ class Ouverture(Base):
             self.assertEqual(json.load(source)['i'], 199)
         self.assertEqual([f for f in os.listdir(C.NOS_DONNEES) if f.endswith('.tmp')], [])
 
+    def test_aucun_fichier_provisoire_laisse(self):
+        """Écriture qui échoue (stockage plein) : provisoire retiré ; reste d'un arrêt brutal ancien : retiré."""
+        from unittest import mock
+        cible = os.path.join(C.NOS_DONNEES, 'provisoires.json')
+        reste = cible + '.99-1.tmp'
+        os.makedirs(C.NOS_DONNEES, exist_ok=True)
+        with open(reste, 'w') as f:
+            f.write('{')
+        os.utime(reste, (time.time() - 7200, time.time() - 7200))
+        with mock.patch.object(os, 'replace', mock.Mock(side_effect=OSError(28, 'No space left on device'))):
+            with self.assertRaises(OSError):
+                V.ecrire_json(cible, {'a': 1})
+        self.assertEqual([f for f in os.listdir(C.NOS_DONNEES) if f.startswith('provisoires')], [])
+
     def test_menu_sans_attente_verification_en_parallele(self):
         """L'assistant ne fait aucune requête : il demande à Kodi de lancer la vérification à part, au plus 1×/heure."""
         Faux.demandes[:] = []
