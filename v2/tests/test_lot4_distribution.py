@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Outils de distribution (v2/distribution) : règles qui protègent l'éditeur d'une erreur de publication."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,7 +55,7 @@ class ClesDeTest(unittest.TestCase):
                 texte = source.read()
             cles = {'dp-principale-2026': ('principale', T.PUBLIQUES_HEX['test-principale'].upper())}
             with open(chemin, 'w', encoding='utf-8') as sortie:
-                sortie.write(texte.replace('CLES_PUBLIQUES = {}', 'CLES_PUBLIQUES = %r' % cles))
+                sortie.write(re.sub(r'CLES_PUBLIQUES = \{.*?\n?\}\n', lambda _: 'CLES_PUBLIQUES = %r\n' % cles, texte, count=1, flags=re.S))
             with self.assertRaises(K.Erreur) as e:
                 generer_depot.controler_script(copie, False, False)
             self.assertIn('TEST', str(e.exception))
