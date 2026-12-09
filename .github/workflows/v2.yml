@@ -44,7 +44,7 @@ jobs:
         run: |
           if [ -f v2/packs/derniere.json ]; then python v2/distribution/publier.py verifier --alerte
           else echo "Pas encore de métadonnées signées (v2/packs/derniere.json)."; fi
-      - name: Publication (main, et toute pull request vers main) : clés de l'éditeur présentes dans le script
+      - name: "Publication (main, et toute pull request vers main) : clés de l'éditeur présentes dans le script"
         if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
         run: python v2/distribution/generer_depot.py --verifier --publication
       - name: Isolation 1.x / 2.x, secrets, fichiers interdits, clés de test, GitHub Pages
