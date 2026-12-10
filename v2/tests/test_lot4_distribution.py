@@ -115,7 +115,7 @@ class Creation(unittest.TestCase):
 
 
 class Publication201(unittest.TestCase):
-    """Métadonnées de la 2.0.1 (n° 3) telles que `publier.py preparer` les écrit, contrôlées par le script 2.0.1 ET par
+    """Métadonnées de la 2.0.1 (n° 3 et suivants) telles que `publier.py preparer` les écrit, contrôlées par le script 2.0.1 ET par
     le code exact de la 2.0.0 publiée (v2/depot/zips/script.dark-prophet2/script.dark-prophet2-2.0.0.zip)."""
     ZIP_200 = os.path.join(K.V2, 'depot', 'zips', K.ID_SCRIPT, K.ID_SCRIPT + '-2.0.0.zip')
 
@@ -125,7 +125,8 @@ class Publication201(unittest.TestCase):
         vrai = publier.A_SIGNER
         publier.A_SIGNER = os.path.join(cls.dossier, 'a-signer.json')
         try:
-            cls.contenu, _ = publier.preparer(numero=3, emis='2026-12-10')
+            # Numéro suivant celui en place (le n° 3 publié, ou le n° 2 avant sa signature) : mêmes contrôles.
+            cls.contenu, _ = publier.preparer(numero=publier.lire_charge(K.METADONNEES)['numero'] + 1, emis='2026-12-10')
         finally:
             publier.A_SIGNER = vrai
 

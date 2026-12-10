@@ -11,14 +11,15 @@ sont inchangés, aucune signature n'a été faite avec les clés de production, 
   réinstallé ; comptes, favoris, reprises, listes, synchronisations et réglages personnels sont conservés.
 - vStream et les autres compléments sont facultatifs : si l'un est indisponible, rien n'est bloqué. L'utilisateur
   est prévenu, et l'entrée « Installer les extensions manquantes » le réessaie plus tard.
-- Les adresses des comptes Catch-up TV peuvent être saisies depuis un téléphone par QR code. Jamais les mots de
-  passe.
+- Les identifiants complets des comptes Catch-up TV (adresses et mots de passe) peuvent être saisis depuis un
+  téléphone par QR code. La saisie est chiffrée par la page avant l'envoi : rien ne passe en clair (§ 12).
 - Résultats :
-  - 317 tests automatiques réussis ;
-  - CI : toutes les étapes passent sauf « Métadonnées signées », un échec voulu (§ 6) ;
+  - 323 tests automatiques réussis ;
+  - CI : voir § 6 et § 12 ;
   - essais au banc : installation neuve, passage depuis les 3 formules et depuis des composants éteints,
     interruptions, stockage plein, QR code, 1.17.8 : tout est conforme avec le code final.
-- **2 décisions de l'éditeur sont nécessaires** avant publication (§ 9).
+- Décisions de l'éditeur prises le 10/12/2026 (§ 9) : rapport validé, saisie complète par téléphone, signature et
+  publication autorisées.
 
 ## 2. Modifications réalisées
 
@@ -77,18 +78,18 @@ sont inchangés, aucune signature n'a été faite avec les clés de production, 
   `script.dark-prophet2-2.0.1.zip`, `af3-full-2.0.1.zip`, `addons.xml` et son `.md5` régénérés.
 
 ### Saisie par QR code (Catch-up TV)
-- Le serveur ne démarre qu'à la demande (« Saisir les adresses depuis mon téléphone (QR code)… »).
-- Avertissement préalable : réseau de confiance, page ni chiffrée ni authentifiée. Aucun chiffrement maison, rien
-  n'est présenté comme équivalent à HTTPS.
+*(Version finale : voir § 12, saisie complète des identifiants, chiffrée.)*
+- Le serveur ne démarre qu'à la demande (« Saisir depuis mon téléphone (QR code)… »).
+- Avertissement préalable : réseau de confiance, page non protégée comme un site HTTPS, Kodi non authentifié.
 - Jeton aléatoire de 128 bits, comparé en temps constant ; session de 5 min au plus ; une seule saisie.
 - Arrêt après validation, Retour, expiration, 5 refus ou erreur. Aucun serveur permanent.
 - Adresse privée exigée (RFC 1918 et 169.254) ; 4 connexions simultanées au plus, une requête par connexion.
 - Validation stricte :
-  - seuls les champs d'adresse attendus ;
+  - seuls les champs attendus (adresse et mot de passe de chaque compte) ;
   - 200 caractères au plus ;
-  - ni caractère de contrôle ou invisible, ni balise de mise en forme de Kodi.
-- Formulaire sans JavaScript et sans champ de mot de passe ; en-têtes CSP, no-store, nosniff.
-- Rien dans les journaux : ni jeton, ni adresse saisie.
+  - ni caractère de contrôle ou invisible ; ni balise de mise en forme de Kodi dans une adresse.
+- En-têtes CSP, no-store, nosniff ; aucun identifiant renvoyé au téléphone.
+- Rien dans les journaux : ni jeton, ni clé, ni adresse, ni mot de passe.
 
 ## 3. Fichiers
 
@@ -131,8 +132,10 @@ Compatibilité testée avec le **code exact de la 2.0.0 publiée** (`Publication
 | Standard | rien de nouveau |
 | Full | « 2.0.1 minimum, tu as la 2.0.0 », rien d'installé |
 
-Saisie par téléphone (22 tests, identifiants fictifs) :
-- validation, une seule saisie, refus des mots de passe et des champs inconnus ;
+Saisie par téléphone (28 tests, identifiants fictifs ; version finale, § 12) :
+- chiffrement : le vrai `telephone.js` exécuté par Node concorde avec le script ; message modifié, tronqué, d'une
+  autre session ou avec une mauvaise clé : refusé ; envoi en clair refusé ;
+- validation, une seule saisie, champs inconnus refusés ;
 - caractères invisibles et balises de Kodi refusés ;
 - 5 refus puis arrêt ; rien d'enregistré après Retour ;
 - réseau local seulement, connexions bornées ;
@@ -225,30 +228,37 @@ Sur le banc, le serveur écoute sur `127.0.0.1` (crochet de banc posé sur la co
 au réseau du NUC. L'adresse de la page est relue dans un fichier du banc, car aucun décodeur de QR code n'est
 disponible.
 
-- Avertissement affiché et accepté ; QR code affiché ; page servie (200), sans champ de mot de passe ni script, avec
-  l'avertissement.
-- Adresse fictive envoyée : enregistrée dans Catch-up TV ; fenêtre fermée ; port fermé ; image du QR code effacée.
+Version finale (identifiants complets, chiffrés), téléphone simulé par le vrai `telephone.js` exécuté par Node :
+- Avertissement affiché et accepté ; QR code affiché ; clé de session seulement dans le fragment de l'adresse (#…),
+  absente de la page servie ; page (200) avec champ de mot de passe, chiffrement et avertissement.
+- Envoi en clair : refusé, rien d'enregistré.
+- Adresse et mot de passe fictifs chiffrés (absents du message envoyé) : enregistrés dans Catch-up TV ; fenêtre
+  fermée ; port fermé ; image du QR code effacée.
 - Retour : port fermé, image effacée, envoi suivant refusé.
 - Mauvais jeton : 5 réponses 404, puis serveur arrêté ; le bon jeton est ensuite refusé lui aussi.
 - Expiration (réduite à 40 s sur le banc, 5 min en vrai) : port fermé, fenêtre fermée.
-- Journal de Kodi : ni jeton ni adresse saisie ; une seule ligne (« 5 requêtes refusées, serveur arrêté »).
+- Journal de Kodi : ni jeton, ni adresse, ni mot de passe ; une seule ligne (« 5 requêtes refusées, serveur arrêté »).
 - Aucun port 8765 à 8770 ouvert à la fin.
 
 ## 9. Décisions de l'éditeur
 
-1. **Signer les métadonnées n° 3 avec la clé de production** (`dp-principale-2026`, sur le NUC). Sans ce n° 3, la
-   2.0.1 ne peut pas être publiée et la CI reste rouge.
-2. **Feu vert de publication** : fusion vers `main`, selon la procédure du § 11.
-3. À confirmer : les mots de passe ne passent jamais par le téléphone. Seules les adresses le font ; les mots de
-   passe se saisissent à la télécommande.
+Décisions du 10/12/2026 :
+1. Rapport, tests et migrations **validés**.
+2. Saisie par QR code : **identifiants complets** (adresses et mots de passe), jamais en clair, en réutilisant
+   l'ancienne implémentation, sans nouvelle refonte de sécurité ; risques résiduels acceptés sur un réseau local de
+   confiance (§ 12).
+3. **Signature** des métadonnées n° 3 avec la clé de production et **publication** autorisées une fois les contrôles
+   entièrement réussis ; 1.17.8 préservée, vérifications habituelles après publication.
 
 ## 10. Risques résiduels et défauts connus
 
 - **Lisibilité du QR code par un vrai téléphone : non vérifiée.** Il n'y a aucun appareil personnel ni décodeur sur
   le NUC. La matrice vient de `pyqrcode` (correction M, marge de 4 modules). L'adresse s'affiche aussi en clair si
   le module manque.
-- La page de saisie est en HTTP sur le réseau local : elle est lisible ou modifiable par un appareil du même
-  réseau. C'est dit clairement à l'utilisateur, et seules des adresses y passent.
+- Saisie par téléphone : la saisie est chiffrée, mais la page est servie en HTTP et Kodi n'est pas authentifié. Un
+  appareil malveillant du même réseau pourrait modifier la page et récupérer ce qui est tapé ensuite. Le chiffrement
+  (repris du lot 2) est une construction maison non auditée, fondée sur SHA-256 et HMAC : ce n'est pas l'équivalent
+  de HTTPS. C'est dit à l'utilisateur ; risque accepté par l'éditeur.
 - Une extension éteinte **volontairement** par l'utilisateur (YouTube, Up Next…) est rallumée par le passage
   (consigne : « installer ou réactiver les composants manquants »). Elle compte aussi dans « Installer les
   extensions manquantes ». Elle garde ses réglages.
@@ -287,5 +297,33 @@ disponible.
 4. Si une extension n'a pas pu être installée, le message final le dit. « Installer les extensions manquantes » le
    réessaie plus tard.
 5. Tant que l'utilisateur ne passe pas, sa 2.0.0 continue de fonctionner comme avant.
+
+## 12. Complément du 10/12/2026 : saisie complète par QR code, signature du n° 3
+
+**Saisie par téléphone.** Elle reprend l'ancienne implémentation, la seule qui ne transmettait rien en clair : la
+page `telephone.js` de la 2.0 (lot 2), **à l'octet près** (empreinte figée par un test). La clé de session (256 bits)
+est dans le fragment de l'adresse du QR code (#…), que le navigateur n'envoie jamais. La page chiffre et signe la
+saisie, complétée à 4 096 octets pour que la longueur des mots de passe ne se devine pas. Le script vérifie la
+signature, déchiffre, puis applique les mêmes contrôles qu'avant. Les mots de passe acceptent tout caractère
+imprimable, crochets compris, et ne sont jamais retouchés. Toutes les protections de session sont gardées :
+- à la demande seulement ;
+- jeton unique ;
+- 5 min au plus ;
+- une seule saisie ;
+- fermeture après validation, Retour, expiration, 5 refus ou erreur ;
+- réseau privé seulement ;
+- rien dans les journaux ;
+- avertissement sur le réseau de confiance.
+
+Essais ciblés : 28 tests de la saisie, dont l'exécution du vrai `telephone.js` par Node, et un essai au banc (§ 8).
+Tests automatiques : **323, 0 échec**.
+
+**Métadonnées n° 3.**
+- Préparées par `publier.py preparer --numero 3` : script 2.0.1, `full` 2.0.1, entrées `allegee` et `standard`
+  2.0.0 identiques à celles du n° 2, valables du 10/12/2026 au 10/12/2027.
+- Signées avec `dp-principale-2026` (phrase lue depuis son fichier, jamais affichée), reçues par
+  `publier.py recevoir`, contrôlées par `publier.py verifier`.
+- Contrôles locaux tous réussis : tests, dépôt et packs reproductibles, contrôles de publication, isolation et
+  secrets, outil de signature.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
