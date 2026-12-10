@@ -617,9 +617,9 @@ class TuilesDesRangees(unittest.TestCase):
     def test_routes(self):
         fins = []
         sys.modules['xbmcplugin'].endOfDirectory = lambda *a, **k: fins.append((a, k))
-        d.tuile(7, '?action=recherche&genre=tv&sections=animation_series')
-        d.tuile(8, '?action=vstream')
-        d.tuile(9, '?action=inconnue')
+        self.assertTrue(d.tuile(7, '?action=recherche&genre=tv&sections=animation_series'))
+        self.assertTrue(d.tuile(8, '?action=vstream'))
+        self.assertFalse(d.tuile(9, ''))   # RunAddon (liste des extensions de Kodi) : default.py ouvre l'assistant
         self.assertEqual(self.appels, [('recherche', 'tv', 'animation_series'), ('vstream', '')])
         self.assertEqual([(a[0], k['succeeded']) for a, k in fins], [(7, False), (8, False), (9, False)])
 

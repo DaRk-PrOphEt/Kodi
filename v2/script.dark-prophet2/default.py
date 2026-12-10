@@ -10,9 +10,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'res
 
 if __name__ == '__main__':
     if sys.argv[0].startswith('plugin://'):
-        # Tuile d'une rangée (plugin://script.dark-prophet2/?action=recherche&genre=…&sections=… ou ?action=vstream).
+        # Tuile d'une rangée (plugin://script.dark-prophet2/?action=recherche&genre=…&sections=… ou ?action=vstream) ;
+        # sans action : l'assistant, ouvert par Kodi (liste des extensions, RunAddon) comme une source « plugin ».
         from dp import recherche
-        recherche.tuile(int(sys.argv[1]), sys.argv[2])
+        if not recherche.tuile(int(sys.argv[1]), sys.argv[2]):
+            from dp import menu
+            menu.afficher()
     elif sys.argv[1:2] == ['recherche']:
         from dp import recherche
         recherche.rechercher(*sys.argv[2:4])
