@@ -86,7 +86,10 @@ arrière-plan, jamais pendant une lecture). Kodi n'est pas réinstallé. Le pass
 - applique le pack de l'interface unique (même transaction que les mises à jour).
 Jusque-là, la surveillance des rangées d'une Standard ou d'une Full continue. Une mise en place 2.0.0 interrompue
 avant la mise à jour du script est terminée comme avant (sa formule est conclue), puis le passage est proposé.
-« Réparer » sur une 2.0.0 propose le passage.
+« Réparer » sur une 2.0.0 (notée ou en place) propose le passage.
+Une extension seulement rallumée garde ses propres réglages (seul le lecteur vStream de TMDb Helper est relié). Les
+mises à jour suivantes de l'interface (2.0.2…) gardent de même les réglages de Kodi et des extensions. Installation,
+passage, mise à jour, réparation et réinitialisation sont refusés pendant une lecture.
 
 ## Packs et manifeste
 
