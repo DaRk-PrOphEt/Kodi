@@ -8,9 +8,11 @@
     <extension point="xbmc.python.script" library="default.py">
         <provides>executable</provides>
     </extension>
-    <!-- Tuiles « Rechercher » et « vStream » des rangées : ouvertes comme un dossier, sans liste (rien à afficher). -->
+    <!-- Tuiles « Rechercher » et « vStream » des rangées : ouvertes comme un dossier, sans liste (rien à afficher).
+         « executable » : la liste des extensions de Kodi (RunAddon) ouvre alors plugin://script.dark-prophet2/, qui
+         lance l'assistant (sans type, RunAddon ne lancerait rien). -->
     <extension point="xbmc.python.pluginsource" library="default.py">
-        <provides></provides>
+        <provides>executable</provides>
     </extension>
     <extension point="xbmc.service" library="service.py" />
     <extension point="kodi.context.item">
