@@ -49,7 +49,7 @@ def installer_extension(addon_id):
     # Livrée avec Kodi mais éteinte (InputStream Adaptive sur certains appareils), ou éteinte par la 2.0.0 (passage
     # de la Full à une autre formule) : on l'allume.
     kodi.rpc('Addons.SetAddonEnabled', {'addonid': addon_id, 'enabled': True})
-    if kodi.attendre('System.HasAddon(%s)' % addon_id, 2):
+    if kodi.attendre('System.AddonIsEnabled(%s)' % addon_id, 2):
         return True
     # Kodi ne fait rien (ni question ni message) pour une extension que ses dépôts ne proposent pas encore :
     # on attend qu'elle y figure avant de la demander.

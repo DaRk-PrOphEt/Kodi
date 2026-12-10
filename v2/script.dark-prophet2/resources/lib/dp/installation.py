@@ -144,7 +144,7 @@ def noms(addon_ids):
 
 
 def sur_l_appareil(addon_ids):
-    """Extensions installées, même éteintes (System.HasAddon ne voit pas une extension éteinte, JSON-RPC si)."""
+    """Extensions installées, même éteintes (kodi.installe ne voit que celles en service, JSON-RPC toutes)."""
     return [a for a in addon_ids if kodi.installe(a) or (kodi.rpc('Addons.GetAddonDetails', {'addonid': a}) or {}).get('addon')]
 
 

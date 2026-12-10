@@ -29,7 +29,7 @@ class FauxKodi:
         self.lisible, self.question_apres, self.silencieuse_apres = lisible, question_apres, silencieuse_apres
         self.horloge, self.question, self.erreur, self.journal, self.messages = 0.0, None, False, [], []
         self.evenements, self.lectures_catalogue = [], 0
-        self.eteintes = set()   # installées mais désactivées (System.HasAddon faux)
+        self.eteintes = set()   # installées mais désactivées (HasAddon vrai, AddonIsEnabled faux, comme Kodi 21.3)
         self.commandes = []
 
     def rpc(self, methode, params=None):
@@ -45,7 +45,9 @@ class FauxKodi:
 
     def condition(self, texte):
         if texte.startswith('System.HasAddon('):
-            return texte[16:-1] in self.installees
+            return texte[16:-1] in self.installees | self.eteintes
+        if texte.startswith('System.AddonIsEnabled('):
+            return texte[22:-1] in self.installees
         if texte == 'Window.IsVisible(yesnodialog)':
             return self.question is not None
         if texte == 'Window.IsVisible(okdialog)':

@@ -232,7 +232,7 @@ class Parcours(unittest.TestCase):
         self.assertIn("rien de l'ancienne version n'est supprimé", self.messages[-1])
 
     def test_ancienne_version_desactivee_vue_aussi(self):
-        """1.x désactivée : System.HasAddon ne la voit pas forcément, JSON-RPC si ; refus quand même."""
+        """1.x désactivée : kodi.installe (System.AddonIsEnabled) ne la voit pas, JSON-RPC si ; refus quand même."""
         d.rpc = lambda methode, params=None: {'addon': {'enabled': False}} if (params or {}).get('addonid') == 'repository.dark-prophet' else {}
         d.installer()
         self.assertEqual(self.journal, [])
@@ -278,7 +278,7 @@ class Parcours(unittest.TestCase):
                 self.assertEqual(('vstream', True) in self.journal, d.VSTREAM in nouvelles)
 
     def test_migration_composants_eteints_par_la_2_0_0(self):
-        """Ex-Full passée en Standard en 2.0.0 : vStream, DNS Python et TheIntroDB installés mais éteints (HasAddon
+        """Ex-Full passée en Standard en 2.0.0 : vStream, DNS Python et TheIntroDB installés mais éteints (AddonIsEnabled
         faux). installer_tout les rallume (Addons.SetAddonEnabled, testé dans test_extensions_facultatives)."""
         self.migrer_depuis('standard', d.ANCIENNES['standard'].extensions)
         self.assertIn(('installer', d.UNIQUE.extensions), self.journal)

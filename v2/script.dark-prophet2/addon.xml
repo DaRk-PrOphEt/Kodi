@@ -13,7 +13,7 @@
         <menu id="kodi.core.main">
             <item library="contexte.py">
                 <label>Chercher dans vStream</label>
-                <visible>System.HasAddon(plugin.video.vstream) + [String.Contains(ListItem.FolderPath,plugin.video.alkoflix) | String.Contains(ListItem.FolderPath,plugin.video.themoviedb.helper)] + [String.IsEqual(ListItem.DBType,movie) | String.IsEqual(ListItem.DBType,tvshow) | String.IsEqual(ListItem.DBType,season) | String.IsEqual(ListItem.DBType,episode)]</visible>
+                <visible>System.AddonIsEnabled(plugin.video.vstream) + [String.Contains(ListItem.FolderPath,plugin.video.alkoflix) | String.Contains(ListItem.FolderPath,plugin.video.themoviedb.helper)] + [String.IsEqual(ListItem.DBType,movie) | String.IsEqual(ListItem.DBType,tvshow) | String.IsEqual(ListItem.DBType,season) | String.IsEqual(ListItem.DBType,episode)]</visible>
             </item>
         </menu>
     </extension>

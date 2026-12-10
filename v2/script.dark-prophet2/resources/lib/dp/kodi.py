@@ -76,7 +76,9 @@ def annoncer(texte):
 
 
 def installe(addon_id):
-    return xbmc.getCondVisibility('System.HasAddon(%s)' % addon_id)
+    """Installée ET en service. System.HasAddon répond vrai pour une extension éteinte (vérifié sur Kodi 21.3) ;
+    System.AddonIsEnabled est faux pour une extension éteinte comme pour une absente."""
+    return xbmc.getCondVisibility('System.AddonIsEnabled(%s)' % addon_id)
 
 
 def regler(reglage, valeur):
