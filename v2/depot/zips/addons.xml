@@ -123,13 +123,16 @@
       <platform>all</platform>
     </extension>
   </addon>
-  <addon id="script.dark-prophet2" name="DaRk-PrOphEt" version="2.0.1" provider-name="DaRk-PrOphEt">
+  <addon id="script.dark-prophet2" name="DaRk-PrOphEt" version="2.0.2" provider-name="DaRk-PrOphEt">
     <requires>
       <import addon="xbmc.python" version="3.0.1" />
       <import addon="script.module.pyqrcode" version="1.2.1" optional="true" />
     </requires>
     <extension point="xbmc.python.script" library="default.py">
       <provides>executable</provides>
+    </extension>
+    <extension point="xbmc.python.pluginsource" library="default.py">
+      <provides />
     </extension>
     <extension point="xbmc.service" library="service.py" />
     <extension point="kodi.context.item">

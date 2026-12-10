@@ -58,7 +58,7 @@ Les points d'entrée n'importent que ce dont ils ont besoin : le service n'impor
 
 ## Installation unique (2.0.1)
 
-Une seule installation (`formules.UNIQUE`) : l'interface de l'Allégée de la 2.0.0 (6 accès rapides, menus cliquables,
+Une seule installation (`formules.UNIQUE`) : l'interface de l'Allégée de la 2.0.0 (7 accès rapides depuis la 2.0.2, menus cliquables,
 jaquettes seulement après ouverture d'une catégorie, aucune rangée dynamique ni Spotlight, fond natif d'AF3, démarrage
 fixe) et les extensions de la Full. Aucun choix de formule.
 
@@ -109,7 +109,7 @@ trop, empreinte différente, plus toutes les règles 1.x (tailles, chemins, lien
 `python3 v2/generateur/generer.py` refait le pack de l'interface unique dans `v2/packs` (`af3-full-<version>.zip`) ;
 `--verifier` dit seulement s'il est à jour. Les packs 2.0.0 publiés ne sont plus fabriqués ni modifiés. `definition.py`
 décrit l'interface (menu latéral, sous-menus = vraies catégories d'alkoFlix et de Catch-up TV, rangées de menus,
-Options, recherche, `REGLAGES`) ; un test vérifie qu'elle est identique à l'Allégée 2.0.0 plus les accès à vStream. `socle/` = réglages d'Arctic Fuse 3 communs et vues. Fabrication reproductible : fichiers triés, date fixe,
+Options, recherche, `REGLAGES`) ; un test vérifie qu'elle ne s'écarte de la 2.0.1 que par les correctifs de la 2.0.2. `socle/` = réglages d'Arctic Fuse 3 communs et vues. Fabrication reproductible : fichiers triés, date fixe,
 zip non compressé (mêmes octets quelle que soit la version de zlib). Tout est contrôlé avant d'écrire : fichiers
 autorisés, mots interdits (clé, mot de passe, chemin personnel, `@`, restes de la 1.x), JSON/XML lisibles, menus
 référencés présents, icônes connues, aucune rangée dynamique ni Spotlight, aucun appel direct à une extension facultative.
@@ -122,7 +122,15 @@ focus, mais elles débordent dans la liste du menu latéral. Chaque sous-menu es
 Exception, les services de TV & Replay (`definition.LOGOS`, lot 5) : en tuile, un logo local statique lisible
 sur les deux états — celui de Catch-up TV pour TF1+ et L'Équipe, notre variante (logo blanc sur bandeau sombre,
 `script.dark-prophet2/resources/media/chaines`, provenance à côté) pour France TV et 6play ; au menu latéral, le
-glyphe `tv`. Aucune rangée dynamique de logos. Rangées vides masquées (`Widgets.DisableNoResultsItem`, lot 5) : la
+glyphe `tv`. Aucune rangée dynamique de logos.
+2.0.2 : une tuile de rangée sans cible est lue comme une vidéo par Skin Variables (`isPlayable`) ; un `RunScript`
+y finit en « erreur de lecture ». Les tuiles qui passent par le script (Rechercher, vStream) visent donc sa source
+« plugin » (`plugin://script.dark-prophet2/?action=…`, `definition.par_le_script`) : dossier refusé sans message, puis
+la recherche (clavier de Kodi, une seule recherche après validation) ou vStream. « Mes favoris » ouvre le premier
+niveau des favoris d'alkoFlix en tuiles Skin Variables (`favoristuilessubmenu`, icônes `Default…`). La fenêtre
+Recherche d'AF3 est retirée (`homeswitcher.disablesearch`) : son clavier de lettres, fixé dans Skin Variables, lançait
+une recherche à chaque touche. Sous-menus latéraux écrits vides (`definition.SOUS_MENUS_LATERAUX = False` ; True pour
+les remettre). Rangées vides masquées (`Widgets.DisableNoResultsItem`, lot 5) : la
 reprise reste accessible par l'accès rapide « Reprendre ».
 
 ## Transactions, verrou, sauvegardes (repris tels quels de la 1.17.8)
