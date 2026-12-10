@@ -208,6 +208,7 @@ def installer(question=None, garder_reglages=False):
         # Les réglages de Kodi et des extensions déjà là ont pu être changés depuis l'installation : on n'y touche pas.
         ajoutees = [a for a in formule.extensions if a not in actives and kodi.installe(a)]
         integrer([a for a in ajoutees if a not in presentes], rallumees=[a for a in ajoutees if a in presentes])
+        reglages.franciser_bandes_annonces()
     else:
         reglages.franciser()
         reglages.regler_confort()

@@ -62,7 +62,7 @@ CLES_PUBLIQUES = {
 }
 CLES_REVOQUEES = ()   # clés publiques (hex) révoquées : refusées même si une clé neuve reprend leur nom
 # Numéro des métadonnées publiées avec cette version du script : jamais moins, même sur un appareil neuf.
-NUMERO_MIN = 3
+NUMERO_MIN = 4
 # La 1.x (autre identifiant, autre dépôt) : la 2.0 ne s'installe pas à côté.
 ANCIENNE_VERSION = ('script.dark-prophet', 'repository.dark-prophet')
 # Limites d'un pack : les vrais font environ 12 Ko compressés, 45 Ko décompressés, 14 fichiers. Large marge,

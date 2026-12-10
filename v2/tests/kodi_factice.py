@@ -46,7 +46,9 @@ xbmcgui.Dialog = type('Dialog', (), {})
 xbmcgui.WindowDialog = type('WindowDialog', (), {})
 xbmcgui.ALPHANUM_HIDE_INPUT = 2
 xbmcaddon = types.ModuleType('xbmcaddon')
-sys.modules.update({'xbmc': xbmc, 'xbmcvfs': xbmcvfs, 'xbmcgui': xbmcgui, 'xbmcaddon': xbmcaddon})
+xbmcplugin = types.ModuleType('xbmcplugin')
+xbmcplugin.endOfDirectory = lambda *a, **k: None
+sys.modules.update({'xbmc': xbmc, 'xbmcvfs': xbmcvfs, 'xbmcgui': xbmcgui, 'xbmcaddon': xbmcaddon, 'xbmcplugin': xbmcplugin})
 sys.path.insert(0, os.path.join(SOURCE, 'resources', 'lib'))
 
 MODULES = ('constantes', 'kodi', 'formules', 'extensions', 'reglages', 'archives', 'transactions', 'verrou', 'sauvegardes',

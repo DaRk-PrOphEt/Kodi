@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Générateur du pack de l'interface unique (v2/generateur) : reproductible, conforme au validateur du script,
-identique à l'Allégée 2.0.0 plus les accès à vStream.
+la 2.0.1 avec les correctifs de la 2.0.2.
     python3 -I v2/tests/test_v2_generateur.py"""
 import copy
 import io
@@ -66,21 +66,51 @@ class Interface(unittest.TestCase):
     def setUp(self):
         self.c = contenu('unique')
 
-    def test_exactement_l_allegee_2_0_0_plus_les_acces_a_vstream(self):
-        with zipfile.ZipFile(ALLEGEE_200) as z:
+    def test_ecarts_avec_la_2_0_1_seulement_ceux_de_la_2_0_2(self):
+        """Recherche et vStream par la source « plugin » du script, alkoFlix en 7e accès rapide, Mes favoris en tuiles,
+        « Autres » sans favoris ni recherche vStream, sous-menus latéraux vides, fenêtre Recherche d'AF3 retirée."""
+        with zipfile.ZipFile(os.path.join(RACINE, 'packs', 'af3-full-2.0.1.zip')) as z:
             a = {i.filename: z.read(i) for i in z.infolist()}
-        self.assertEqual(set(a), set(self.c))
+        self.assertEqual(set(self.c), set(a) | {NOEUDS + 'favoristuilessubmenu.json'})
         for nom in a:
-            if nom in ('manifeste.json', G.MARQUEUR, NOEUDS + '1109submenu.json', NOEUDS + '1109tuilessubmenu.json'):
+            court = nom[len(NOEUDS):-len('.json')] if nom.startswith(NOEUDS) else None
+            if nom in ('manifeste.json', G.MARQUEUR, G.REGLAGES) or (court or '').endswith('submenu'):
                 continue
-            self.assertEqual(a[nom], self.c[nom], nom)   # rangées, réglages, accueil : ceux de l'Allégée
-        for menu in ('1109submenu', '1109tuilessubmenu'):
-            avant = json.loads(a[NOEUDS + menu + '.json'])
-            apres = noeud(self.c, menu)
-            self.assertEqual(apres[:len(avant)], avant)
-            self.assertEqual([(e['label'], e['path']) for e in apres[len(avant):]],
-                             [('vStream', 'RunScript(script.dark-prophet2,vstream)'),
-                              ('Rechercher dans vStream', 'RunScript(script.dark-prophet2,vstream,chercher)')])
+            self.assertEqual(a[nom], self.c[nom], nom)   # rangées, rubriques, Options, vues : ceux de la 2.0.1
+        self.assertEqual(a[G.REGLAGES].replace(b'<setting id="homeswitcher.disablesearch" type="bool">false</setting>',
+                                               b'<setting id="homeswitcher.disablesearch" type="bool">true</setting>'),
+                         self.c[G.REGLAGES])
+        for menu in D.MENUS_LATERAUX:
+            self.assertEqual(noeud(self.c, menu + 'submenu'), [], menu)
+        for nom in a:
+            if not nom.endswith('tuilessubmenu.json') or '/skinvariables-shortcut-home' in nom or '-1109' in nom:
+                continue
+            avant, apres = json.loads(a[nom]), json.loads(self.c[nom])
+            self.assertEqual(len(avant), len(apres), nom)
+            for v, n in zip(avant, apres):
+                if v['path'].startswith('RunScript(script.dark-prophet2,recherche,'):
+                    genre, sections = v['path'][:-1].split(',')[2:4]
+                    v = dict(v, path=D.par_le_script('recherche', genre=genre, sections=sections), target='videos')
+                self.assertEqual(v, n, nom)
+        self.assertEqual([(e['label'], e['path']) for e in noeud(self.c, '1109tuilessubmenu')],
+                         [('Replay alkoFlix', D.SOUS_MENUS['1109'][0]['path']), ('Mangas', D.SOUS_MENUS['1109'][1]['path']),
+                          ('vStream', 'plugin://script.dark-prophet2/?action=vstream')])
+
+    def test_aucune_tuile_sans_cible(self):
+        """Une tuile de rangée sans cible est lue comme une vidéo par Skin Variables (« erreur de lecture »)."""
+        for nom, octets in self.c.items():
+            if nom.endswith('tuilessubmenu.json'):
+                for e in json.loads(octets):
+                    self.assertEqual(e['target'], 'videos', (nom, e['label']))
+                    self.assertFalse(e['path'].startswith('RunScript('), (nom, e['label']))
+
+    def test_mes_favoris_en_tuiles(self):
+        favoris = noeud(self.c, 'hometuilessubmenu')[2]
+        self.assertEqual(favoris['path'], 'plugin://script.skinvariables/?info=get_shortcuts_node&menu=favoristuilessubmenu&skin='
+                                          'skin.arctic.fuse.3')
+        self.assertEqual([e['label'] for e in noeud(self.c, 'favoristuilessubmenu')],
+                         ['Films', 'Séries', 'Dessins animés', 'Docus & Télé', 'Concerts & Spectacles', 'Contenu QC',
+                          'Animés japonais'])
 
     def test_menu_lateral_et_options(self):
         visibles = [h['label'] for h in noeud(self.c, 'hubs') if h.get('disabled') != 'True']
@@ -98,9 +128,12 @@ class Interface(unittest.TestCase):
         self.assertIn('<setting id="HomeSwitcher.Home.Spotlight.Target" type="string"></setting>', reglages)
         self.assertNotIn(b'DarkProphet.Listes', b''.join(self.c.values()))   # rien à rafraîchir par le service
 
-    def test_six_acces_rapides_dont_reprendre(self):
-        self.assertEqual([e['label'] for e in noeud(self.c, 'homesubmenu')],
-                         ['Reprendre', 'Ma liste', 'Mes favoris', 'Rechercher', 'En direct', 'Replay'])
+    def test_sept_acces_rapides_dont_reprendre_et_alkoflix(self):
+        acces = noeud(self.c, 'hometuilessubmenu')
+        self.assertEqual([e['label'] for e in acces],
+                         ['Reprendre', 'Ma liste', 'Mes favoris', 'Rechercher', 'En direct', 'Replay', 'alkoFlix'])
+        self.assertEqual(acces[-1]['path'], 'plugin://plugin.video.alkoflix/')
+        self.assertEqual(acces[3]['path'], 'plugin://script.dark-prophet2/?action=recherche&genre=all&sections=')
 
     def test_extensions_facultatives_jamais_appelees_directement(self):
         for nom, octets in self.c.items():
@@ -116,7 +149,7 @@ class Interface(unittest.TestCase):
     def test_logos_des_services_en_tuile_glyphe_au_menu_lateral(self):
         attendus = {'TF1+': 'tf1', 'France TV': 'francetv', '6play': '6play', "L'Équipe": 'lequipe'}
         tuiles = {e['label']: e['icon'] for e in noeud(self.c, '1104tuilessubmenu')}
-        lateral = {e['label']: e['icon'] for e in noeud(self.c, '1104submenu')}
+        lateral = {e['label']: e['icon'] for e in D.en_liste(D.SOUS_MENUS['1104'])}   # si les sous-menus latéraux reviennent
         for label, cle in attendus.items():
             self.assertEqual(tuiles[label], D.LOGOS[cle])
             self.assertEqual(lateral[label], 'special://skin/extras/icons/tv.png')
@@ -145,8 +178,10 @@ class Interface(unittest.TestCase):
                                     for e in json.loads(octets)), nom)
             elif nom.endswith('submenu.json'):
                 self.assertTrue(all(e['icon'].startswith('special://skin/extras/icons/') for e in json.loads(octets)), nom)
-        # mêmes entrées, dans le même ordre, dans le menu latéral et dans la rangée
-        lateral = noeud(self.c, '1101submenu')
+        # sous-menus latéraux remis (SOUS_MENUS_LATERAUX) : glyphes, mêmes entrées dans le même ordre que la rangée
+        for menu in D.MENUS_LATERAUX:
+            self.assertTrue(all(e['icon'].startswith('special://skin/extras/icons/') for e in D.en_liste(D.SOUS_MENUS[menu])), menu)
+        lateral = D.en_liste(D.SOUS_MENUS['1101'])
         tuiles = noeud(self.c, '1101tuilessubmenu')
         self.assertEqual([(e['label'], e['path']) for e in lateral], [(e['label'], e['path']) for e in tuiles])
 

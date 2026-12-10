@@ -35,12 +35,19 @@ TOUCHES = """<?xml version="1.0" encoding="UTF-8"?>
     </FullscreenVideo>
 </keymap>
 """
+# Bandes-annonces en français d'abord : langue et région de YouTube (valeurs de sa liste intégrée ; son écran de réglage
+# les demande à l'API YouTube, qui exige une clé), et langue de TMDb Helper (fr-FR, 27e de sa liste) : ses bandes-annonces
+# viennent de TMDb en français, puis sans langue, puis en anglais. Remis au passage à la 2.0.2 seulement si l'utilisateur
+# n'a rien choisi (valeurs d'origine en anglais).
+FRANCAIS = {C.YOUTUBE: {'youtube.language': ('fr', ('', 'en-US', 'en_US')), 'youtube.region': ('FR', ('', 'US'))},
+            C.TMDBHELPER: {'language': ('27', ('', '18'))}}
 # YouTube : pas d'assistant à la première bande-annonce ; sans MPEG-DASH et en 1080p/720p au plus, les
 # bandes-annonces ne se figent plus au bout de quelques secondes.
 REGLAGES_EXTENSIONS = {
     C.SAISIE: {'autocomplete_lang': 'fr'},
     C.YOUTUBE: {'kodion.setup_wizard': 'false', 'kodion.setup_wizard.forced_runs': '2147483647',
-                'kodion.mpd.videos': 'false', 'kodion.video.quality': '4'},
+                'kodion.mpd.videos': 'false', 'kodion.video.quality': '4',
+                **{cle: v for cle, (v, _) in FRANCAIS[C.YOUTUBE].items()}},
     # L'épisode suivant s'enchaîne aussi dans une liste de lecture et sur une série déjà vue.
     C.UPNEXT: {'enablePlaylist': 'true', 'includeWatched': 'true'},
     # Conseil des auteurs d'alkoFlix : sans ce réglage, la lecture lancée depuis une fiche de l'habillage
@@ -49,7 +56,8 @@ REGLAGES_EXTENSIONS = {
     # de synchronisation » au premier affichage d'une liste (vu au banc, lot 3). Écrit seulement si rien n'est choisi
     # (SI_VIDES) : un compte Trakt branché par l'utilisateur reste branché.
     C.TMDBHELPER: {'only_resolve_strm': 'true', 'sync_provider_watched': 'never', 'sync_provider_watchlist': 'never',
-                   'sync_provider_collection': 'never', 'sync_provider_scrobbling': 'never'},
+                   'sync_provider_collection': 'never', 'sync_provider_scrobbling': 'never',
+                   **{cle: v for cle, (v, _) in FRANCAIS[C.TMDBHELPER].items()}},
     C.INTRO: {'anonymous_usage_reporting': 'false'},
     # « Info & Extra » ouvre la fenêtre d'information d'Arctic Fuse 3 ; recherche de liens plus courte, sans
     # toucher à la qualité (la 4K reste proposée).
@@ -74,6 +82,21 @@ def franciser():
     kodi.regler('subtitles.languages', ['French'])
     if kodi.installe(C.SONS):
         kodi.regler('lookandfeel.soundskin', C.SONS)
+
+
+def franciser_bandes_annonces():
+    """Passage à la 2.0.2 : bandes-annonces en français si la langue de YouTube et de TMDb Helper n'a jamais été choisie
+    (rien d'autre n'est touché)."""
+    for addon_id, valeurs in FRANCAIS.items():
+        if not kodi.installe(addon_id):
+            continue
+        try:
+            extension = xbmcaddon.Addon(addon_id)
+            for cle, (valeur, origine) in valeurs.items():
+                if extension.getSetting(cle) in origine:
+                    extension.setSetting(cle, valeur)
+        except RuntimeError as erreur:
+            kodi.log('langue de %s : %r' % (addon_id, erreur))
 
 
 def regler_confort(seulement=None):

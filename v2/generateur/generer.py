@@ -26,8 +26,8 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
 import definition as D  # noqa: E402
 
-VERSION_PACK = '2.0.1'
-SCRIPT_MIN = '2.0.1'
+VERSION_PACK = '2.0.2'
+SCRIPT_MIN = '2.0.2'
 HABILLAGE = {'skin.arctic.fuse.3': '3.7.2', 'script.skinvariables': '2.3.19'}   # versions avec lesquelles le pack est testé (banc, 2.0.1)
 SORTIE = os.path.join(os.path.dirname(ICI), 'packs')
 NOEUDS = 'addon_data/script.skinvariables/nodes/%s/' % D.SKIN
@@ -86,13 +86,15 @@ def fichiers(formule):
     noeud('powermenu', D.OPTIONS)
     noeud('searchwidgets', D.RECHERCHE)
     rangees = D.rangees(formule)
-    en_tuiles = {m for r in rangees.values() for m in re.findall(r'menu=(\w+)tuilessubmenu&', ''.join(x['path'] for x in r))}
-    for menu, entrees in sorted(D.sous_menus(formule).items()):
+    menus = D.sous_menus(formule)
+    adresses = ''.join(x['path'] for x in [e for r in rangees.values() for e in r] + [e for m in menus.values() for e in m])
+    en_tuiles = set(re.findall(r'menu=(\w+)tuilessubmenu&', adresses))
+    for menu, entrees in sorted(menus.items()):
         inconnues = [e['icon'] for e in entrees if e['icon'] not in D.TUILES]
         if inconnues:
             raise PackInvalide('sous-menu %s : icônes inconnues %r' % (menu, inconnues))
         if menu in D.MENUS_LATERAUX:
-            noeud(menu + 'submenu', D.en_liste(entrees))
+            noeud(menu + 'submenu', D.en_liste(entrees) if D.SOUS_MENUS_LATERAUX else [])
         if menu in en_tuiles:
             noeud(menu + 'tuilessubmenu', entrees)
     for page, r in sorted(rangees.items()):

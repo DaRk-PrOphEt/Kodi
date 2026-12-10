@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-# Point d'entrée de l'assistant (menu), de la recherche (RunScript(script.dark-prophet2,recherche,<genre>,<sections>)),
-# de vStream (RunScript(script.dark-prophet2,vstream[,chercher]))
+# Point d'entrée de l'assistant (menu), des tuiles des rangées (source « plugin » : recherche et vStream), de la recherche
+# et de vStream du menu latéral 2.0.1 (RunScript(script.dark-prophet2,recherche,<genre>,<sections>), RunScript(…,vstream[,chercher]))
 # et de la vérification des mises à jour : hebdomadaire (RunScript(script.dark-prophet2,maj_auto,<reports>)) ou lancée
 # par l'assistant qui s'ouvre (maj_ouverture).
 import os
@@ -9,7 +9,11 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'resources', 'lib'))
 
 if __name__ == '__main__':
-    if sys.argv[1:2] == ['recherche']:
+    if sys.argv[0].startswith('plugin://'):
+        # Tuile d'une rangée (plugin://script.dark-prophet2/?action=recherche&genre=…&sections=… ou ?action=vstream).
+        from dp import recherche
+        recherche.tuile(int(sys.argv[1]), sys.argv[2])
+    elif sys.argv[1:2] == ['recherche']:
         from dp import recherche
         recherche.rechercher(*sys.argv[2:4])
     elif sys.argv[1:2] == ['vstream']:

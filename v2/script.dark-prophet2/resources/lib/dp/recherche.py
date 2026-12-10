@@ -1,16 +1,28 @@
 # -*- coding: utf-8 -*-
 """Recherche par titre limitée au catalogue d'alkoFlix (rubriques « Rechercher » des pages) et accès à vStream
 (menu « Autres »)."""
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote
 
 import xbmc
 import xbmcaddon
+import xbmcplugin
 
 from dp import constantes as C
 from dp import kodi
 
 VSTREAM = {'': 'plugin://%s/' % C.VSTREAM,
            'chercher': 'plugin://%s/?site=cHome&function=showMenuSearch&title=Recherche+directe&sFav=showMenuSearch' % C.VSTREAM}
+
+
+def tuile(poignee, requete):
+    """Tuile ouverte comme un dossier : Kodi n'affiche rien (dossier refusé, sans message), puis la recherche ou vStream
+    s'ouvrent comme depuis le menu latéral."""
+    xbmcplugin.endOfDirectory(poignee, succeeded=False, updateListing=False, cacheToDisc=False)
+    params = dict(parse_qsl(requete.lstrip('?')))
+    if params.get('action') == 'recherche':
+        rechercher(params.get('genre', ''), params.get('sections', ''))
+    elif params.get('action') == 'vstream':
+        vstream()
 
 
 def vstream(page=''):

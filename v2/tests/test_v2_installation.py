@@ -159,6 +159,7 @@ class Parcours(unittest.TestCase):
 
     def setUp(self):
         noms = ('installer_tout', 'installe', 'noter_etat_avant', 'franciser', 'regler_confort', 'relier_alkoflix',
+                'franciser_bandes_annonces',
                 'relier_vstream', 'obtenir_pack', 'choisir_fond', 'appliquer_ici', 'nettoyer_paquets_installes',
                 'rpc', 'place_libre', 'version_script', 'FICHIER_FORMULE', 'lecture_en_cours', 'formule_du_pack')
         self.vrais = {n: getattr(d, n) for n in noms}
@@ -170,9 +171,9 @@ class Parcours(unittest.TestCase):
         self.presentes = set()
         d.installe = lambda a: a in self.presentes
         d.place_libre = lambda c: 10 ** 12
-        d.version_script = lambda: '2.0.1'
+        d.version_script = lambda: '2.0.2'
         d.regler_confort = lambda seulement=None: self.journal.append(('confort', None if seulement is None else tuple(seulement)))
-        for nom in ('noter_etat_avant', 'franciser', 'relier_alkoflix', 'nettoyer_paquets_installes'):
+        for nom in ('noter_etat_avant', 'franciser', 'relier_alkoflix', 'nettoyer_paquets_installes', 'franciser_bandes_annonces'):
             setattr(d, nom, (lambda n: lambda *a, **k: self.journal.append(n))(nom))
         d.relier_vstream = lambda avec: self.journal.append(('vstream', avec))
         self.absentes = []
@@ -193,8 +194,8 @@ class Parcours(unittest.TestCase):
 
     def test_installation_neuve(self):
         d.installer()
-        self.assertIn(('pack', '2.0.1'), self.journal)
-        self.assertLess(self.journal.index(('pack', '2.0.1')), [i for i, j in enumerate(self.journal) if j[0] == 'installer'][0])
+        self.assertIn(('pack', '2.0.2'), self.journal)
+        self.assertLess(self.journal.index(('pack', '2.0.2')), [i for i, j in enumerate(self.journal) if j[0] == 'installer'][0])
         self.assertIn(('installer', d.UNIQUE.extensions), self.journal)
         self.assertIn(('appliquer', 'unique'), self.journal)
         self.assertEqual(d.retenue().cle, 'unique')
@@ -326,6 +327,7 @@ class Parcours(unittest.TestCase):
         for intouche in ('franciser', ('confort', None), 'relier_alkoflix'):
             self.assertNotIn(intouche, self.journal)
         self.assertIn(('confort', (d.INTRO,)), self.journal)
+        self.assertIn('franciser_bandes_annonces', self.journal)   # 2.0.2 : langue des bandes-annonces si jamais choisie
 
     def test_extension_eteinte_rallumee_garde_ses_reglages(self):
         """vStream installé mais éteint (2.0.0 passée de Full en Standard, ou éteint par l'utilisateur) : rallumé,
@@ -427,7 +429,7 @@ class Coupure(BaseException):
 
 class MigrationInterrompue(unittest.TestCase):
     """Passage 2.0.0 -> version unique coupé après chaque étape, puis redémarrage (reprise) et contrôle de cohérence.
-    Les vrais packs 2.0.0 publiés et le pack 2.0.1 du générateur."""
+    Les vrais packs 2.0.0 publiés et le pack du générateur."""
     ETAPES = ('obtenir_pack', 'installer_tout', 'choisir_fond', 'regler_confort', 'relier_vstream', 'viser',
               'appliquer_ici', 'conclure', 'nettoyer_paquets_installes')
 
@@ -439,6 +441,7 @@ class MigrationInterrompue(unittest.TestCase):
             with open(os.path.join(RACINE, 'packs', 'af3-%s-2.0.0.zip' % f), 'rb') as source:
                 self.packs[f] = source.read()
         self.noms = ('installer_tout', 'obtenir_pack', 'choisir_fond', 'franciser', 'regler_confort', 'relier_alkoflix',
+                     'franciser_bandes_annonces',
                      'relier_vstream', 'nettoyer_paquets_installes', 'rpc', 'installe', 'changer_habillage', 'place_libre',
                      'version_script', 'ADDON_DATA', 'SAUVEGARDE', 'FICHIER_FORMULE', 'MARQUEUR_PACK', 'noter_etat_avant',
                      'viser', 'appliquer_ici', 'conclure', 'NOS_DONNEES')
@@ -465,9 +468,9 @@ class MigrationInterrompue(unittest.TestCase):
         # Extensions de l'ancienne formule seulement ; la migration ajoute celles de l'ancienne Full.
         presentes = set(d.ANCIENNES[ancienne].extensions)
         d.installe = lambda a: a in presentes
-        d.place_libre, d.version_script = lambda c: 10 ** 12, lambda: '2.0.1'
+        d.place_libre, d.version_script = lambda c: 10 ** 12, lambda: '2.0.2'
         for nom in ('franciser', 'regler_confort', 'relier_alkoflix', 'relier_vstream', 'noter_etat_avant',
-                    'nettoyer_paquets_installes'):
+                    'nettoyer_paquets_installes', 'franciser_bandes_annonces'):
             setattr(d, nom, lambda *a, **k: True)
         d.installer_tout = lambda ids: presentes.update(ids) or []
         d.choisir_fond = lambda redemander=True: None
@@ -551,6 +554,74 @@ class Trakt(unittest.TestCase):
         self.assertEqual(self.reglages['sync_provider_watched'], 'script.module.tmdbhelper.sync.trakt')
         self.assertEqual(self.reglages['sync_provider_watchlist'], 'never')   # vide : la fenêtre ne s'ouvrira pas
         self.assertEqual(self.reglages['only_resolve_strm'], 'true')
+
+
+
+class LangueDesBandesAnnonces(unittest.TestCase):
+    """2.0.2 : YouTube (fr, FR) et TMDb Helper (fr-FR) ; au passage, seulement si la valeur est encore celle d'origine."""
+
+    def setUp(self):
+        self.vrais = {n: getattr(d, n) for n in ('installe',)}
+        self.valeurs = {d.YOUTUBE: {'youtube.language': 'en-US', 'youtube.region': 'US', 'kodion.video.quality': '2'},
+                        d.TMDBHELPER: {'language': '18'}}
+        valeurs = self.valeurs
+
+        class Addon(object):
+            def __init__(self, addon_id):
+                self.id = addon_id
+
+            def getSetting(self, cle):
+                return valeurs.get(self.id, {}).get(cle, '')
+
+            def setSetting(self, cle, valeur):
+                valeurs.setdefault(self.id, {})[cle] = valeur
+        sys.modules['xbmcaddon'].Addon = Addon
+        d.installe = lambda a: a in (d.YOUTUBE, d.TMDBHELPER)
+
+    def tearDown(self):
+        for n, v in self.vrais.items():
+            setattr(d, n, v)
+        del sys.modules['xbmcaddon'].Addon
+
+    def test_passage_valeurs_d_origine_remplacees_rien_d_autre(self):
+        d.franciser_bandes_annonces()
+        self.assertEqual(self.valeurs[d.YOUTUBE], {'youtube.language': 'fr', 'youtube.region': 'FR', 'kodion.video.quality': '2'})
+        self.assertEqual(self.valeurs[d.TMDBHELPER], {'language': '27'})
+
+    def test_passage_choix_de_l_utilisateur_garde(self):
+        self.valeurs[d.YOUTUBE].update({'youtube.language': 'de', 'youtube.region': 'DE'})
+        self.valeurs[d.TMDBHELPER]['language'] = '26'
+        d.franciser_bandes_annonces()
+        self.assertEqual((self.valeurs[d.YOUTUBE]['youtube.language'], self.valeurs[d.YOUTUBE]['youtube.region']), ('de', 'DE'))
+        self.assertEqual(self.valeurs[d.TMDBHELPER]['language'], '26')
+
+    def test_installation_neuve(self):
+        d.regler_confort(seulement=[d.YOUTUBE, d.TMDBHELPER])
+        self.assertEqual((self.valeurs[d.YOUTUBE]['youtube.language'], self.valeurs[d.YOUTUBE]['youtube.region']), ('fr', 'FR'))
+        self.assertEqual(self.valeurs[d.TMDBHELPER]['language'], '27')
+
+
+class TuilesDesRangees(unittest.TestCase):
+    """Source « plugin » du script : dossier refusé sans message, puis la recherche ou vStream."""
+
+    def setUp(self):
+        self.vrais = {n: getattr(d, n) for n in ('rechercher', 'vstream')}
+        self.appels = []
+        d.rechercher = lambda genre='', sections='': self.appels.append(('recherche', genre, sections))
+        d.vstream = lambda page='': self.appels.append(('vstream', page))
+
+    def tearDown(self):
+        for n, v in self.vrais.items():
+            setattr(d, n, v)
+
+    def test_routes(self):
+        fins = []
+        sys.modules['xbmcplugin'].endOfDirectory = lambda *a, **k: fins.append((a, k))
+        d.tuile(7, '?action=recherche&genre=tv&sections=animation_series')
+        d.tuile(8, '?action=vstream')
+        d.tuile(9, '?action=inconnue')
+        self.assertEqual(self.appels, [('recherche', 'tv', 'animation_series'), ('vstream', '')])
+        self.assertEqual([(a[0], k['succeeded']) for a, k in fins], [(7, False), (8, False), (9, False)])
 
 
 class Archives(unittest.TestCase):
@@ -697,7 +768,7 @@ class Modules(unittest.TestCase):
 
     FAUX = '''
 import sys, types, os
-for n in ('xbmc', 'xbmcvfs', 'xbmcaddon', 'xbmcgui'):
+for n in ('xbmc', 'xbmcvfs', 'xbmcaddon', 'xbmcgui', 'xbmcplugin'):
     m = types.ModuleType(n); sys.modules[n] = m
 x = sys.modules['xbmc']
 x.LOGDEBUG = x.LOGINFO = 0; x.log = lambda *a: None; x.executebuiltin = lambda *a: None

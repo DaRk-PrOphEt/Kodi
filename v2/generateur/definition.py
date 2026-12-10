@@ -39,6 +39,8 @@ ICONES = {   # nom : (tuile, glyphe)
     'mangas': ('DefaultAddonImages.png', 'dragon'), 'direct': ('DefaultAddonPVRClient.png', 'livetv'),
     'replay': ('DefaultAddonsRecentlyUpdated.png', 'arrow-rotate-left'), 'chaine': ('DefaultTVShowTitle.png', 'tv'),
     'internet': ('DefaultAddonWebSkin.png', 'globe'), 'extension': ('DefaultAddonVideo.png', 'circle-play'),
+    'alkoflix': ('DefaultVideo.png', 'clapperboard'), 'dessins-animes': ('DefaultAddonGame.png', 'child'),
+    'qc': ('DefaultCountry.png', 'flag'),
 }
 TUILES = {tuile for tuile, _ in ICONES.values()}
 GLYPHES = {tuile: glyphe for tuile, glyphe in ICONES.values()}
@@ -65,8 +67,11 @@ ICONES_ALKOFLIX = {
 # Menu latéral, menu Options et glyphes des sous-menus (listes à icônes, que l'habillage teinte lui-même).
 ICONES_SKIN = ('film', 'tv', 'child', 'tower-broadcast', 'book-open', 'masks-theater', 'layer-group', 'livetv',
                'puzzle-piece', 'screwdriver-wrench', 'power', 'bars') + tuple(sorted(set(GLYPHES.values())))
-# Sous-menus du menu latéral (touche Info sur une rubrique) ; les autres ne servent qu'en rangée.
+# Sous-menus du menu latéral (touche Info ou Gauche sur une rubrique) ; les autres ne servent qu'en rangée.
 MENUS_LATERAUX = ('home', '1101', '1102', '1103', '1104', '1106', '1108', '1109')
+# 2.0.2 : sous-menus latéraux retirés (listes vides : Arctic Fuse 3 fait alors comme pour une rubrique sans sous-menu).
+# Les remettre : passer à True, rien d'autre à changer.
+SOUS_MENUS_LATERAUX = False
 
 
 def icone(nom):
@@ -121,8 +126,14 @@ def section(cle, label, section_, media, image, tuile=None):
     return entree(cle, label, alko(**params), icone(tuile) if tuile else icone_alkoflix(image))
 
 
+def par_le_script(action, **params):
+    """Tuile qui passe par notre script, ouverte comme un dossier (la source « plugin » du script) : une tuile de rangée
+    sans cible est lue comme une vidéo par Skin Variables, et un RunScript y finit en « erreur de lecture »."""
+    return 'plugin://%s/?%s' % (ID, urlencode([('action', action)] + list(params.items()), quote_via=quote))
+
+
 def recherche(cle, label, genre, sections):
-    return entree(cle, label, 'RunScript(%s,recherche,%s,%s)' % (ID, genre, sections), icone('chercher'), target='')
+    return entree(cle, label, par_le_script('recherche', genre=genre, sections=sections), icone('chercher'))
 
 
 def catchup(cle, label, chemin, icone_):
@@ -148,13 +159,30 @@ REPRENDRE = entree('reprendre', 'Reprendre', alko(mode='navigator.in_progress_co
                    icone('reprendre'))
 MA_LISTE = entree('ma-liste', 'Ma liste', alko(mode='navigator.watchlist_combined', name='Ma liste', progress_group='all'),
                   icone('ma-liste'))
-FAVORIS = entree('favoris', 'Mes favoris', alko(name='Favoris', iconImage='favourites.png', mode='catalogue.alkopaste_global_favourites'),
-                 icone_alkoflix('favourites.png'))
+# Mes favoris : le premier niveau des favoris d'alkoFlix (mêmes adresses que son menu Favoris), servi par Skin Variables
+# comme les rangées pour avoir les icônes « Default… » lisibles sur la tuile blanche de l'élément choisi.
+FAVORIS = entree('favoris', 'Mes favoris', 'plugin://script.skinvariables/?info=get_shortcuts_node&menu=favoristuilessubmenu&skin='
+                 + SKIN, icone_alkoflix('favourites.png'))
+FAVORIS_ALKOFLIX = [
+    entree('fav-films', 'Films', alko(mode='build_movie_list', action='favourites_movies', name='Favoris (Films)', fav_type='movie'),
+           icone('films')),
+    entree('fav-series', 'Séries', alko(mode='navigator.favourites_series', name='Favoris (Séries)', fav_group='root'), icone('series')),
+    entree('fav-anim', 'Dessins animés', alko(mode='navigator.favourites_animation', name='Favoris dessins animés'),
+           icone('dessins-animes')),
+    entree('fav-docus', 'Docus & Télé', alko(mode='catalogue.alkopaste_favourites_documentaries', name='Favoris Docus & Télé'),
+           icone('documentaires')),
+    entree('fav-spectacles', 'Concerts & Spectacles', alko(mode='catalogue.alkopaste_favourites_concerts_spectacles',
+                                                           name='Favoris Concerts & Spectacles'), icone('spectacles')),
+    entree('fav-qc', 'Contenu QC', alko(mode='navigator.favourites_qc', name='Favoris Contenu QC'), icone('qc')),
+    entree('fav-anime', 'Animés japonais', alko(mode='navigator.favourites_anime', name='Favoris animés japonais'), icone('mangas')),
+]
+ALKOFLIX = entree('alkoflix', 'alkoFlix', 'plugin://plugin.video.alkoflix/', icone('alkoflix'))
 EN_DIRECT = catchup('direct', 'En direct', 'main/tv_guide_menu/?_pickle_=80049538000000000000007d94288c075f7469746c655f948c064672616e6365948c08786d6c74765f6964944e8c076974656d5f6964948c0766725f6c69766594752e', 'direct')
 REPLAY = catchup('replay', 'Replay', 'main/generic_menu/?_pickle_=8004953a000000000000007d94288c075f7469746c655f948c064672616e6365948c08786d6c74765f6964944e8c076974656d5f6964948c0966725f7265706c617994752e', 'replay')
 
 SOUS_MENUS = {
-    'home': [REPRENDRE, MA_LISTE, FAVORIS, recherche('rechercher', 'Rechercher', 'all', ''), EN_DIRECT, REPLAY],
+    'home': [REPRENDRE, MA_LISTE, FAVORIS, recherche('rechercher', 'Rechercher', 'all', ''), EN_DIRECT, REPLAY, ALKOFLIX],
+    'favoris': FAVORIS_ALKOFLIX,
     '1101': [recherche('film-chercher', 'Rechercher un film', 'movie', 'films'),
              liste('film-tendances', 'Tendances', 'film', 'films', 'tmdb_trending', 'movie', 'trending.png'),
              liste('film-recents', 'Derniers ajouts', 'film', 'films', 'recent', 'movie', 'recent.png'),
@@ -216,16 +244,14 @@ SOUS_MENUS = {
              section('concerts', 'Concerts', 'concerts', None, 'genre_music.png')],
     '1109': [section('replay-alkoflix', 'Replay alkoFlix', 'replay', None, 'telecommande.png', tuile='replay'),
              entree('mangas', 'Mangas', alko(name='Animés japonais', iconImage='anime.png', mode='catalogue.alkopaste_folder',
-                                             catalogue_folder='anime'), icone_alkoflix('anime.png')),
-             FAVORIS],
+                                             catalogue_folder='anime'), icone_alkoflix('anime.png'))],
 }
 # Le sous-menu « Dessins animés » du menu latéral réunit les deux.
 SOUS_MENUS['1103'] = SOUS_MENUS['1103films'][:2] + SOUS_MENUS['1103series'][:2] + SOUS_MENUS['1103films'][4:6] + SOUS_MENUS['1103series'][4:]
 # Accès à vStream dans « Autres », sans rangée de jaquettes : par le script, qui dit quoi faire si vStream (facultatif)
 # n'est pas installé au lieu de laisser Kodi afficher une erreur.
-VSTREAM_ENTREES = [entree('vstream', 'vStream', 'RunScript(%s,vstream)' % ID, icone('extension'), target=''),
-                   entree('vstream-chercher', 'Rechercher dans vStream', 'RunScript(%s,vstream,chercher)' % ID, icone('chercher'),
-                          target='')]
+# Sa recherche est dans son menu principal.
+VSTREAM_ENTREES = [entree('vstream', 'vStream', par_le_script('vstream'), icone('extension'))]
 SOUS_MENUS['1109'] = SOUS_MENUS['1109'] + VSTREAM_ENTREES
 
 
@@ -281,6 +307,10 @@ REGLAGES = {'unique': {
     'HomeSwitcher.1103.Spotlight.Path': 'noop', 'HomeSwitcher.1104.Spotlight.Path': 'noop',
     'HomeSwitcher.1106.Spotlight.Path': 'noop', 'HomeSwitcher.1108.Spotlight.Path': 'noop',
     'HomeSwitcher.1109.Spotlight.Path': 'noop',
+    # Fenêtre Recherche d'Arctic Fuse 3 retirée du menu latéral : son clavier de lettres lance une recherche à chaque
+    # touche (Kodi plantait sur Homatics). La recherche passe par les tuiles « Rechercher » : clavier de Kodi, une seule
+    # recherche après validation, limitée au catalogue d'alkoFlix.
+    'homeswitcher.disablesearch': 'true',
     # Cible vide : AF3 ne dessine aucune mise en avant et sélectionne d'office la première rangée (accès rapides) au
     # démarrage, sans rien de notre côté (lot 5 ; avec une cible, la sélection restait sur une mise en avant vide et les
     # accès rapides étaient rejetés en bas de l'écran).

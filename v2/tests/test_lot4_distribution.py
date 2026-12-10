@@ -18,6 +18,8 @@ import generer_depot  # noqa: E402
 import publier  # noqa: E402
 import signer  # noqa: E402
 import cles_test as T  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(ICI), "generateur"))
+from generer import VERSION_PACK as VP  # noqa: E402
 
 M = K.modules_du_script()
 
@@ -137,12 +139,12 @@ class Publication201(unittest.TestCase):
     def test_cle_full_pour_l_interface_unique_entrees_2_0_0_gardees(self):
         packs = self.contenu['packs']
         self.assertEqual(sorted(packs), ['allegee', 'full', 'standard'])
-        self.assertEqual(packs['full']['fichier'], 'af3-full-2.0.1.zip')
-        self.assertEqual(packs['full']['script_min'], '2.0.1')
+        self.assertEqual(packs['full']['fichier'], 'af3-full-%s.zip' % VP)
+        self.assertEqual(packs['full']['script_min'], VP)
         avant = publier.lire_charge(K.METADONNEES)['packs']
         for cle in ('allegee', 'standard'):
             self.assertEqual(packs[cle], avant[cle])   # mêmes octets, même nom : rien de reconstruit
-        self.assertEqual(self.contenu['script']['version'], '2.0.1')
+        self.assertEqual(self.contenu['script']['version'], VP)
         self.assertGreaterEqual(self.contenu['numero'], M.constantes.NUMERO_MIN)
 
     def test_compatible_avec_le_code_exact_de_la_2_0_0(self):
@@ -180,7 +182,7 @@ print(json.dumps(resultats))
         self.assertEqual(resultats['allegee'], 'accepte')
         self.assertEqual(resultats['standard'], 'accepte')
         # Une Full 2.0.0 n'installe rien : elle est invitée à laisser Kodi mettre le script à jour d'abord.
-        self.assertIn("d'abord la mise à jour de DaRk-PrOphEt (2.0.1 minimum, tu as la 2.0.0)", resultats['full'])
+        self.assertIn("d'abord la mise à jour de DaRk-PrOphEt (%s minimum, tu as la 2.0.0)" % VP, resultats['full'])
 
 
 if __name__ == '__main__':

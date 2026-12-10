@@ -22,6 +22,7 @@ from dp import constantes as C, mises_a_jour as M, verification as V   # noqa: E
 
 sys.path.insert(0, os.path.join(os.path.dirname(SOURCE), 'generateur'))
 import generer as G   # noqa: E402
+VP = G.VERSION_PACK   # version de l'interface fabriquée par le générateur
 
 JOUR = M.date('2026-12-02')
 PACKS = os.path.join(os.path.dirname(SOURCE), 'packs')
@@ -259,51 +260,57 @@ class Metadonnees(Base):
 
 
 class Pack(Base):
+    """Pack de l'interface tel que le générateur le fabrique (version VP), publié avec le script de même version."""
+    def publier(self, **valeurs):
+        valeurs.setdefault('script', {'version': VP})
+        valeurs['version_full'] = dict({'version': VP, 'script_min': VP}, **valeurs.get('version_full', {}))
+        return super().publier(**valeurs)
+
     def test_parcours_complet(self):
         self.publier(numero=2)
-        archive, pack, contenu = M.obtenir_pack('2.0.1')
-        self.assertEqual(pack['fichier'], 'af3-full-2.0.1.zip')
-        self.assertIsNone(d.verifier_pack(archive, 'unique', '2.0.1', '2.0.1'))
-        self.assertEqual(Faux.demandes, ['/derniere.json', '/af3-full-2.0.1.zip'])
+        archive, pack, contenu = M.obtenir_pack(VP)
+        self.assertEqual(pack['fichier'], 'af3-full-%s.zip' % VP)
+        self.assertIsNone(d.verifier_pack(archive, 'unique', VP, VP))
+        self.assertEqual(Faux.demandes, ['/derniere.json', '/af3-full-%s.zip' % VP])
 
     def test_archive_modifiee_refusee(self):
         self.publier()
-        Faux.reponses['/af3-full-2.0.1.zip'] = self.packs['standard']
+        Faux.reponses['/af3-full-%s.zip' % VP] = self.packs['standard']
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('2.0.1')
+            M.obtenir_pack(VP)
         self.assertIn('ne correspond pas', str(e.exception))
 
     def test_archive_incomplete_refusee(self):
         self.publier()
-        Faux.reponses['/af3-full-2.0.1.zip'] = self.packs['full'][:-100]
+        Faux.reponses['/af3-full-%s.zip' % VP] = self.packs['full'][:-100]
         with self.assertRaises(M.Refus):
-            M.obtenir_pack('2.0.1')
+            M.obtenir_pack(VP)
 
     def test_archive_absente(self):
         self.publier()
-        del Faux.reponses['/af3-full-2.0.1.zip']
+        del Faux.reponses['/af3-full-%s.zip' % VP]
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('2.0.1')
+            M.obtenir_pack(VP)
         self.assertIn('404', str(e.exception))
 
-    def test_pack_full_2_0_0_signe_refuse_par_la_2_0_1(self):
+    def test_pack_full_2_0_0_signe_refuse_par_la_version_unique(self):
         """Signé et à la bonne empreinte, mais le manifeste interne dit Full (2.0.0) : jamais posé comme interface
         unique (anciennes métadonnées, ou publication fautive)."""
         self.publier(packs={'full': self.full_200}, version_full={'version': '2.0.0', 'script_min': '2.0.0'})
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('2.0.1')
+            M.obtenir_pack(VP)
         self.assertIn('autre formule', str(e.exception))
 
     def test_pack_signe_mais_version_differente_du_manifeste(self):
-        self.publier(version_full={'version': '2.0.2'})
+        self.publier(version_full={'version': '9.0.0'})
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('2.0.1')
+            M.obtenir_pack(VP)
         self.assertIn('version du pack', str(e.exception))
 
     def test_pack_demandant_un_script_plus_recent(self):
-        self.publier(version_full={'script_min': '2.0.2'}, script={'version': '2.0.2'})
+        self.publier(version_full={'script_min': '9.0.0'}, script={'version': '9.0.0'})
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('2.0.1')
+            M.obtenir_pack(VP)
         self.assertIn("d'abord la mise à jour de DaRk-PrOphEt", str(e.exception))
         self.assertEqual(Faux.demandes, ['/derniere.json'])   # le pack n'est même pas téléchargé
 
@@ -312,22 +319,22 @@ class Pack(Base):
         d.rpc = lambda m, p=None: {'addon': {'version': '3.6.2'}}
         self.publier(bloques=[{'id': C.SKIN, 'versions': ['3.6.2'], 'jusqu_au': '2026-12-20', 'raison': 'menus vides'}])
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('2.0.1')
+            M.obtenir_pack(VP)
         self.assertIn('Arctic Fuse 3 3.6.2 pose problème', str(e.exception))
         M.aujourd_hui = lambda: M.date('2026-12-21')
-        self.assertIsNotNone(M.obtenir_pack('2.0.1'))
+        self.assertIsNotNone(M.obtenir_pack(VP))
 
     def test_blocage_jamais_plus_de_120_jours(self):
         d.installe = lambda a: a == C.SKIN
         d.rpc = lambda m, p=None: {'addon': {'version': '3.6.2'}}
         self.publier(bloques=[{'id': C.SKIN, 'versions': ['3.6.2'], 'jusqu_au': '2027-11-30'}])
         M.aujourd_hui = lambda: M.date('2027-04-01')   # émis le 01/12/2026 + 121 jours
-        self.assertIsNotNone(M.obtenir_pack('2.0.1'))
+        self.assertIsNotNone(M.obtenir_pack(VP))
 
     def test_reseau_coupe(self):
         C.PACKS_URL = 'http://127.0.0.1:9/'   # port fermé
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('2.0.1')
+            M.obtenir_pack(VP)
         self.assertIn('Vérifie la connexion', str(e.exception))
 
 

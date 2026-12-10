@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="script.dark-prophet2" name="DaRk-PrOphEt" version="2.0.1" provider-name="DaRk-PrOphEt">
+<addon id="script.dark-prophet2" name="DaRk-PrOphEt" version="2.0.2" provider-name="DaRk-PrOphEt">
     <requires>
         <import addon="xbmc.python" version="3.0.1" />
         <!-- QR code de la saisie depuis un téléphone : installé par DaRk-PrOphEt, facultatif (sans lui, l'adresse s'affiche en texte). -->
@@ -7,6 +7,10 @@
     </requires>
     <extension point="xbmc.python.script" library="default.py">
         <provides>executable</provides>
+    </extension>
+    <!-- Tuiles « Rechercher » et « vStream » des rangées : ouvertes comme un dossier, sans liste (rien à afficher). -->
+    <extension point="xbmc.python.pluginsource" library="default.py">
+        <provides></provides>
     </extension>
     <extension point="xbmc.service" library="service.py" />
     <extension point="kodi.context.item">
