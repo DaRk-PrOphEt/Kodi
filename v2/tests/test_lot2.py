@@ -196,7 +196,7 @@ class SkinIntrouvable(unittest.TestCase):
         d.rafraichir_depots = lambda: None
         d.installe = lambda a: False
         d.installer_extension = lambda a: a != SKIN
-        self.assertFalse(d.installer_tout((SKIN,)))
+        self.assertIsNone(d.installer_tout((SKIN,)))
         self.assertIn('Kodi 21', self.messages[-1])
         self.assertIn('Arctic Fuse 3', self.messages[-1])
 

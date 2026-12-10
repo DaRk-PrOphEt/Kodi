@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Rafraîchissement des rangées de reprise et de favoris (service, formules avec rangées dynamiques).
+"""Rafraîchissement des rangées de reprise et de favoris (service) : Standard et Full de la 2.0.0 seulement, tant que
+le passage à la version unique (sans rangée dynamique) n'est pas fait.
 
 L'habillage ne charge les rangées qu'à l'ouverture d'une page : sans aide, un favori ajouté ou un épisode vu
 n'apparaît qu'au redémarrage de Kodi. Règles (le lot 1 a mesuré 3 à 4 appels alkoFlix inutiles au démarrage
@@ -152,9 +153,9 @@ ATTENTE_FORMULE = 30
 
 
 def surveiller(lire_formule):
-    """Boucle du service. La formule est relue toutes les ATTENTE_FORMULE s : Kodi neuf (installation en cours),
-    passage de l'Allégée à la Standard ou l'inverse, sans redémarrer Kodi. Rien n'est surveillé ni rafraîchi
-    tant que la formule n'a pas de rangées dynamiques. Aucune question à l'interface ici (getCondVisibility…)."""
+    """Boucle du service. L'installation notée est relue toutes les ATTENTE_FORMULE s : passage d'une Standard ou d'une
+    Full de la 2.0.0 à la version unique sans redémarrer Kodi (la surveillance s'arrête alors). Rien n'est surveillé ni
+    rafraîchi sans rangées dynamiques (version unique, Allégée). Aucune question à l'interface ici (getCondVisibility…)."""
     import xbmc
     moniteur, lecteur = xbmc.Monitor(), xbmc.Player()
     surveillance, tours = None, 0

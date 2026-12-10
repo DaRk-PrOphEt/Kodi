@@ -76,17 +76,13 @@ def franciser():
         kodi.regler('lookandfeel.soundskin', C.SONS)
 
 
-def regler_confort(exclues=()):
+def regler_confort(seulement=None):
     """Pas de ligne « .. » en tête des listes, une seule question « reprendre ? », interface en 1080p sur
-    Android, Retour arrête le film, réglages de confort des extensions installées (sauf `exclues` : celles
-    qu'on vient d'éteindre en changeant de formule)."""
-    kodi.regler('filelists.showparentdiritems', False)
-    kodi.regler('myvideos.selectaction', REPRENDRE)
-    kodi.regler('myvideos.playaction', REPRENDRE)
-    # Android seulement : l'interface plafonnée à 1080p (les films restent en 4K). Ailleurs le réglage n'existe pas.
-    kodi.regler('videoscreen.limitgui', 1080)
+    Android, Retour arrête le film, réglages de confort des extensions installées. `seulement` : les réglages de
+    ces extensions-là, rien d'autre (extensions ajoutées par le passage à la version unique ou par « Installer les
+    extensions manquantes » : les réglages de Kodi et des extensions déjà là, peut-être changés depuis, restent)."""
     for addon_id, valeurs in REGLAGES_EXTENSIONS.items():
-        if addon_id in exclues or not kodi.installe(addon_id):
+        if (seulement is not None and addon_id not in seulement) or not kodi.installe(addon_id):
             continue
         try:
             extension = xbmcaddon.Addon(addon_id)
@@ -95,6 +91,13 @@ def regler_confort(exclues=()):
                     extension.setSetting(cle, valeur)
         except RuntimeError as erreur:
             kodi.log('réglages de %s : %r' % (addon_id, erreur))
+    if seulement is not None:
+        return
+    kodi.regler('filelists.showparentdiritems', False)
+    kodi.regler('myvideos.selectaction', REPRENDRE)
+    kodi.regler('myvideos.playaction', REPRENDRE)
+    # Android seulement : l'interface plafonnée à 1080p (les films restent en 4K). Ailleurs le réglage n'existe pas.
+    kodi.regler('videoscreen.limitgui', 1080)
     try:
         cible = os.path.join(C.PROFIL, 'keymaps', NOM_TOUCHES)
         os.makedirs(os.path.dirname(cible), exist_ok=True)
@@ -114,7 +117,7 @@ def retirer_touches():
 
 
 def noter_etat_avant():
-    """Relève, une seule fois, les réglages de Kodi que les formules vont changer."""
+    """Relève, une seule fois, les réglages de Kodi que l'installation va changer."""
     if os.path.isfile(C.ETAT_AVANT):
         return
     etat = {cle: (kodi.rpc('Settings.GetSettingValue', {'setting': cle}) or {}).get('value') for cle in REGLAGES_KODI}
@@ -178,8 +181,8 @@ def couper_doublons_vstream():
 
 
 def relier_vstream(avec):
-    """Full : vStream devient un second lecteur de TMDb Helper (appui long sur une fiche : « Lire avec… ») ;
-    alkoFlix reste le lecteur par défaut. Hors Full, ce lecteur est retiré."""
+    """vStream installé : il devient un second lecteur de TMDb Helper (appui long sur une fiche : « Lire avec… ») ;
+    alkoFlix reste le lecteur par défaut. Sans vStream (ou à la réinitialisation), ce lecteur est retiré."""
     cible = os.path.join(C.ADDON_DATA, C.TMDBHELPER, 'players', 'vstream.json')
     try:
         if avec:

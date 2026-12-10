@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Manifeste des packs, formules, parcours d'installation, archives de Kodi, découpage en modules. Sans Kodi :
+"""Manifeste des packs, installation unique et migration depuis la 2.0.0, parcours d'installation, archives de Kodi, découpage en modules. Sans Kodi :
     python3 -I v2/tests/test_v2_installation.py"""
 import io
 import json
@@ -79,11 +79,12 @@ class Manifeste(unittest.TestCase):
         return tampon.getvalue()
 
 
-class AucunServeur(unittest.TestCase):
-    """Saisie par téléphone abandonnée (lot 5) : le script n'ouvre aucun serveur réseau et n'a plus de page web."""
+class ServeurDeSaisie(unittest.TestCase):
+    """Un seul serveur réseau dans le script : la saisie par téléphone (dp/telephone.py), chargée seulement à la
+    demande depuis « Mes identifiants Catch-up TV ». Ni page JavaScript, ni chiffrement écrit à la main."""
 
-    def test_aucun_serveur_ni_page_de_saisie(self):
-        interdits = ('http.server', 'socketserver', 'HTTPServer', 'socket.bind', '.listen(', 'qrcode', 'telephone')
+    def test_serveur_seulement_dans_la_saisie_a_la_demande(self):
+        motifs = ('http.server', 'socketserver', 'HTTPServer', 'socket.bind', '.listen(', 'serve_forever')
         trouves = []
         for dossier, _, fichiers in os.walk(SOURCE):
             if os.sep + 'tiers' in dossier:
@@ -92,41 +93,59 @@ class AucunServeur(unittest.TestCase):
                 chemin = os.path.join(dossier, nom)
                 if nom.endswith(('.js', '.html')):
                     trouves.append(chemin)
-                elif nom.endswith(('.py', '.xml')):
+                elif nom.endswith(('.py', '.xml')) and nom != 'telephone.py':
                     with open(chemin, encoding='utf-8') as source:
                         texte = source.read()
-                    trouves += ['%s : %s' % (chemin, m) for m in interdits if m in texte]
+                    trouves += ['%s : %s' % (chemin, m) for m in motifs if m in texte]
+                    if 'telephone' in texte and nom not in ('catchup.py', 'constantes.py'):
+                        trouves.append('%s : telephone' % chemin)
         self.assertEqual(trouves, [])
+        with open(os.path.join(SOURCE, 'resources', 'lib', 'dp', 'catchup.py'), encoding='utf-8') as source:
+            catchup = source.read()
+        # Import dans la fonction de saisie seulement : ni le service, ni le menu, ni l'ouverture du module ne le chargent.
+        self.assertNotIn('from dp import telephone\n', catchup.split('def par_telephone')[0])
+
+    def test_pas_de_cryptographie_maison(self):
+        with open(os.path.join(SOURCE, 'resources', 'lib', 'dp', 'telephone.py'), encoding='utf-8') as source:
+            texte = source.read()
+        for motif in ('import hmac', 'import hashlib', 'from hashlib', 'Crypto', 'cryptography', '<script', 'telephone.js'):
+            self.assertNotIn(motif, texte)
 
 
 class Formules(unittest.TestCase):
-    def test_trois_formules_sur_un_meme_socle(self):
-        f = d.FORMULES
-        self.assertEqual(list(f), ['allegee', 'standard', 'full'])
-        for cle in f:
-            self.assertTrue(set(d.SOCLE) <= set(f[cle].extensions))
-            self.assertIn(d.CATCHUP, f[cle].extensions)
-            self.assertIn(d.ALKOFLIX, f[cle].extensions)
-        self.assertFalse(f['allegee'].rangees_dynamiques)
-        self.assertTrue(f['standard'].rangees_dynamiques and f['full'].rangees_dynamiques)
-        self.assertEqual(set(f['full'].extensions) - set(f['standard'].extensions), {d.VSTREAM, d.DNS, d.INTRO})
+    def test_installation_unique_extensions_de_l_ancienne_full(self):
+        u = d.UNIQUE
+        self.assertEqual(u.cle, 'unique')
+        self.assertFalse(u.rangees_dynamiques)
+        self.assertTrue(set(d.SOCLE) <= set(u.extensions))
+        self.assertTrue({d.VSTREAM, d.DNS, d.INTRO, d.QRCODE} <= set(u.extensions))
+        self.assertEqual(set(u.extensions), set(d.ANCIENNES['full'].extensions) | {d.QRCODE})
+        self.assertEqual(d.CLE_PUBLIEE, 'full')
 
-    def test_dns_python_seulement_en_full(self):
-        self.assertNotIn(d.DNS, d.FORMULES['allegee'].extensions)
-        self.assertNotIn(d.DNS, d.FORMULES['standard'].extensions)
-        self.assertIn(d.DNS, d.FORMULES['full'].extensions)
+    def test_seules_l_interface_alkoflix_et_catchup_sont_indispensables(self):
+        indispensables = [a for a in d.UNIQUE.extensions if a not in d.FACULTATIFS]
+        self.assertEqual(sorted(indispensables), sorted(d.INDISPENSABLES))
+        self.assertIn('repository.vstream', d.FACULTATIFS)
 
-    def test_composants_full_eteints_hors_full(self):
-        self.assertEqual(d.a_desactiver(d.FORMULES['standard']), d.PROPRES_FULL)
-        self.assertEqual(d.a_desactiver(d.FORMULES['full']), ())
+    def test_anciennes_formules_reconnues_pour_la_migration(self):
+        self.assertEqual(list(d.ANCIENNES), ['allegee', 'standard', 'full'])
+        self.assertFalse(d.ANCIENNES['allegee'].rangees_dynamiques)
+        self.assertTrue(d.ANCIENNES['standard'].rangees_dynamiques and d.ANCIENNES['full'].rangees_dynamiques)
+        for cle in d.ANCIENNES:
+            self.assertTrue(d.a_migrer(d.FORMULES[cle]))
+        self.assertFalse(d.a_migrer(d.UNIQUE))
 
     def test_formule_retenue(self):
         d.FICHIER_FORMULE = os.path.join(tempfile.mkdtemp(dir=SANDBOX), 'x', 'formule')
         self.assertIsNone(d.retenue())
-        d.retenir(d.FORMULES['full'])
-        self.assertEqual(d.retenue().cle, 'full')
+        self.assertFalse(d.a_migrer())
+        d.retenir(d.FORMULES['standard'])
+        self.assertEqual(d.retenue().cle, 'standard')
+        self.assertTrue(d.a_migrer())
+        d.retenir(d.UNIQUE)
+        self.assertEqual(d.retenue().cle, 'unique')
         with open(d.FICHIER_FORMULE, 'w') as f:
-            f.write('base')                     # ancienne valeur 1.x : inconnue en 2.0
+            f.write('base')                     # ancienne valeur 1.x : inconnue en 2.x
         self.assertIsNone(d.retenue())
 
 
@@ -138,41 +157,62 @@ class Parcours(unittest.TestCase):
                 'relier_vstream', 'obtenir_pack', 'choisir_fond', 'appliquer_ici', 'nettoyer_paquets_installes',
                 'rpc', 'place_libre', 'version_script', 'FICHIER_FORMULE')
         self.vrais = {n: getattr(d, n) for n in noms}
-        self.journal, self.messages = [], []
-        d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]), yesno=lambda *a: True,
-                                         select=lambda titre, lignes, **k: self.choix)
-        self.choix = 1
+        self.journal, self.messages, self.questions = [], [], []
+        self.oui = True
+        d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]),
+                                         yesno=lambda *a: self.questions.append(a[1]) or self.oui)
         d.FICHIER_FORMULE = os.path.join(tempfile.mkdtemp(dir=SANDBOX), 'formule')
-        d.installe = lambda a: a not in d.ANCIENNE_VERSION
+        self.presentes = set()
+        d.installe = lambda a: a in self.presentes
         d.place_libre = lambda c: 10 ** 12
-        d.version_script = lambda: '2.0.0'
-        d.regler_confort = lambda exclues=(): self.journal.append(('confort', tuple(exclues)))
+        d.version_script = lambda: '2.0.1'
+        d.regler_confort = lambda seulement=None: self.journal.append(('confort', None if seulement is None else tuple(seulement)))
         for nom in ('noter_etat_avant', 'franciser', 'relier_alkoflix', 'nettoyer_paquets_installes'):
             setattr(d, nom, (lambda n: lambda *a, **k: self.journal.append(n))(nom))
         d.relier_vstream = lambda avec: self.journal.append(('vstream', avec))
-        d.installer_tout = lambda ids: self.journal.append(('installer', tuple(ids))) or True
-        d.obtenir_pack = lambda formule, version: self.journal.append(('pack', formule)) or ('ARCHIVE', {}, CONTENU)
+        self.absentes = []
+
+        def installer_tout(ids):
+            self.journal.append(('installer', tuple(ids)))
+            self.presentes |= set(ids) - set(self.absentes)
+            return list(self.absentes)
+        d.installer_tout = installer_tout
+        d.obtenir_pack = lambda version: self.journal.append(('pack', version)) or ('ARCHIVE', {}, CONTENU)
         d.choisir_fond = lambda redemander=True: None
         d.appliquer_ici = lambda archive, formule, version, apres=None: self.journal.append(('appliquer', formule.cle)) or True
-        self.rpc = []
-        d.rpc = lambda methode, params=None: self.rpc.append((methode, params)) or (
-            {} if (params or {}).get('addonid') in d.ANCIENNE_VERSION else {'addon': {'enabled': True}})
+        d.rpc = lambda methode, params=None: {}
 
     def tearDown(self):
         for nom, valeur in self.vrais.items():
             setattr(d, nom, valeur)
 
-    def test_installation_standard(self):
+    def test_installation_neuve(self):
         d.installer()
-        self.assertIn(('pack', 'standard'), self.journal)
-        self.assertLess(self.journal.index(('pack', 'standard')), [i for i, j in enumerate(self.journal) if j[0] == 'installer'][0])
-        self.assertIn(('appliquer', 'standard'), self.journal)
-        self.assertEqual(d.retenue().cle, 'standard')
-        self.assertIn('nettoyer_paquets_installes', self.journal)
-        self.assertIn(('vstream', False), self.journal)
+        self.assertIn(('pack', '2.0.1'), self.journal)
+        self.assertLess(self.journal.index(('pack', '2.0.1')), [i for i, j in enumerate(self.journal) if j[0] == 'installer'][0])
+        self.assertIn(('installer', d.UNIQUE.extensions), self.journal)
+        self.assertIn(('appliquer', 'unique'), self.journal)
+        self.assertEqual(d.retenue().cle, 'unique')
+        for attendu in ('franciser', ('confort', None), 'relier_alkoflix', ('vstream', True), 'nettoyer_paquets_installes'):
+            self.assertIn(attendu, self.journal)
+        self.assertIn('Kodi passera en français', self.questions[0])
+        self.assertNotIn('Non installé', self.messages[-1])
+
+    def test_aucun_choix_de_formule(self):
+        self.assertFalse(hasattr(d, 'choisir_formule'))
+        self.assertFalse(hasattr(d, 'PAR_DEFAUT'))
+
+    def test_facultatives_indisponibles_installation_continue_et_le_dit(self):
+        self.absentes = [d.VSTREAM, d.INTRO]
+        d.installer()
+        self.assertEqual(d.retenue().cle, 'unique')
+        self.assertIn(('vstream', False), self.journal)   # pas de lecteur vStream sans vStream
+        self.assertIn('vStream', self.messages[-1])
+        self.assertIn("TheIntroDB", self.messages[-1])
+        self.assertIn('Installer les extensions manquantes', self.messages[-1])
 
     def test_obligatoire_absent_rien_d_autre(self):
-        d.installer_tout = lambda ids: False
+        d.installer_tout = lambda ids: None
         d.installer()
         self.assertEqual([j for j in self.journal if j != 'noter_etat_avant' and j[0] != 'pack'], [])
         self.assertIsNone(d.retenue())
@@ -185,7 +225,7 @@ class Parcours(unittest.TestCase):
         self.assertIn("Rien n'a été modifié", self.messages[-1])
 
     def test_ancienne_version_installee_refus_sans_rien_toucher(self):
-        d.installe = lambda a: a == 'script.dark-prophet'
+        self.presentes = {'script.dark-prophet'}
         d.installer()
         self.assertEqual(self.journal, [])
         self.assertIn('installation de Kodi propre', self.messages[-1])
@@ -200,10 +240,8 @@ class Parcours(unittest.TestCase):
 
     def test_dependance_bloquee_apres_installation_interface_intacte(self):
         contenu = dict(CONTENU, bloques=[{'id': d.SKIN, 'versions': ['3.6.2'], 'jusqu_au': '2099-01-01', 'raison': 'test'}])
-        d.obtenir_pack = lambda formule, version: ('ARCHIVE', {}, contenu)
-        vrai = d.rpc
-        d.rpc = lambda m, p=None: ({'addon': {'version': '3.6.2'}} if (p or {}).get('addonid') not in d.ANCIENNE_VERSION else {}) \
-            if m == 'Addons.GetAddonDetails' else vrai(m, p)
+        d.obtenir_pack = lambda version: ('ARCHIVE', {}, contenu)
+        d.rpc = lambda m, p=None: {'addon': {'version': '3.6.2'}} if m == 'Addons.GetAddonDetails' and (p or {}).get('addonid') == d.SKIN else {}
         d.aujourd_hui = lambda: d.date('2026-12-02')
         try:
             d.installer()
@@ -212,32 +250,60 @@ class Parcours(unittest.TestCase):
         self.assertFalse(any(isinstance(j, tuple) and j[0] == 'appliquer' for j in self.journal))
         self.assertIn('pose problème', self.messages[-1])
 
-    def test_full_puis_standard_eteint_les_composants_full(self):
-        self.choix = 2
+    def test_annulation_a_la_question(self):
+        self.oui = False
         d.installer()
+        self.assertEqual(self.journal, [])
+
+    def migrer_depuis(self, ancienne, presentes):
+        d.retenir(d.FORMULES[ancienne])
+        self.presentes = set(presentes)
+        d.migrer()
+
+    def test_migration_depuis_chaque_formule(self):
+        for ancienne in ('allegee', 'standard', 'full'):
+            with self.subTest(ancienne=ancienne):
+                self.journal[:], self.questions[:] = [], []
+                avant = set(d.ANCIENNES[ancienne].extensions)
+                self.migrer_depuis(ancienne, avant)
+                self.assertIn('version unique', self.questions[0])
+                self.assertIn(d.ANCIENNES[ancienne].libelle, self.questions[0])
+                self.assertEqual(d.retenue().cle, 'unique')
+                self.assertIn(('appliquer', 'unique'), self.journal)
+                # Réglages de Kodi et des extensions déjà là : intacts ; seules les nouvelles sont réglées.
+                for intouche in ('franciser', ('confort', None), 'relier_alkoflix'):
+                    self.assertNotIn(intouche, self.journal)
+                nouvelles = tuple(a for a in d.UNIQUE.extensions if a not in avant)
+                self.assertIn(('confort', nouvelles), self.journal)
+                self.assertEqual(('vstream', True) in self.journal, d.VSTREAM in nouvelles)
+
+    def test_migration_composants_eteints_par_la_2_0_0(self):
+        """Ex-Full passée en Standard en 2.0.0 : vStream, DNS Python et TheIntroDB installés mais éteints (HasAddon
+        faux). installer_tout les rallume (Addons.SetAddonEnabled, testé dans test_extensions_facultatives)."""
+        self.migrer_depuis('standard', d.ANCIENNES['standard'].extensions)
+        self.assertIn(('installer', d.UNIQUE.extensions), self.journal)
+        self.assertTrue({d.VSTREAM, d.DNS, d.INTRO} <= self.presentes)
         self.assertIn(('vstream', True), self.journal)
-        self.assertTrue(set(d.PROPRES_FULL) <= set(dict([j for j in self.journal if j[0] == 'installer'])['installer']))
-        self.rpc[:] = []
-        self.choix = 1
-        d.installer()
-        eteints = {p['addonid'] for m, p in self.rpc if m == 'Addons.SetAddonEnabled' and p['enabled'] is False}
-        self.assertEqual(eteints, set(d.PROPRES_FULL))
-        self.assertIn(('confort', d.PROPRES_FULL), self.journal)   # pas de réglage d'une extension qu'on vient d'éteindre
+
+    def test_migration_jamais_sans_accord(self):
+        self.oui = False
+        self.migrer_depuis('standard', d.ANCIENNES['standard'].extensions)
+        self.assertEqual(self.journal, [])
         self.assertEqual(d.retenue().cle, 'standard')
 
-    def test_full_vers_standard_sans_pack_rien_n_est_eteint(self):
-        self.choix = 2
-        d.installer()
-        self.rpc[:], self.journal[:] = [], []
-        self.choix = 1
-        d.obtenir_pack = lambda *a: (_ for _ in ()).throw(M.Refus('Téléchargement impossible.'))
-        d.installer()
-        self.assertFalse(any(m == 'Addons.SetAddonEnabled' for m, p in self.rpc))
-        self.assertNotIn(('vstream', False), self.journal)
+    def test_migration_seulement_depuis_la_2_0_0(self):
+        d.retenir(d.UNIQUE)
+        d.migrer()
         self.assertEqual(self.journal, [])
-        self.assertEqual(d.retenue().cle, 'full')
 
-    def test_bascule_interrompue_puis_reprise_note_la_nouvelle_formule(self):
+    def test_reparer_une_2_0_0_la_fait_passer_a_la_version_unique(self):
+        d.retenir(d.FORMULES['full'])
+        self.presentes = set(d.ANCIENNES['full'].extensions)
+        d.reparer()
+        self.assertIn('version unique', self.questions[0])
+        self.assertEqual(d.retenue().cle, 'unique')
+
+    def test_bascule_interrompue_puis_reprise_note_la_version_unique(self):
         d.retenir(d.FORMULES['allegee'])
         racine = tempfile.mkdtemp(dir=SANDBOX)
         vrai_racine = d.ADDON_DATA
@@ -251,49 +317,81 @@ class Parcours(unittest.TestCase):
         d.appliquer_ici = coupure
         try:
             with self.assertRaises(d.PackNonApplique):
-                d.installer()                                # vers la Standard
+                d.migrer()
             self.assertEqual(d.retenue().cle, 'allegee')     # pas encore : la bascule n'est pas finie
             xbmc_habillage, sys.modules['xbmc'].habillage = sys.modules['xbmc'].habillage, 'skin.estuary'
             d.reprendre_au_demarrage()                       # Kodi redémarre : le service termine la bascule
             sys.modules['xbmc'].habillage = xbmc_habillage
-            self.assertEqual(d.retenue().cle, 'standard')
+            self.assertEqual(d.retenue().cle, 'unique')
             self.assertFalse(os.path.exists(d.FICHIER_FORMULE + '.visee'))
         finally:
             d.ADDON_DATA = vrai_racine
+
+    def test_visee_2_0_0_conclue_apres_la_mise_a_jour_du_script(self):
+        """Transaction 2.0.0 (vers la Standard) interrompue, puis Kodi met le script à jour : la reprise conclut la
+        Standard, puis le passage à la version unique est proposé."""
+        d.retenir(d.FORMULES['allegee'])
+        with open(d.FICHIER_FORMULE + '.visee', 'w') as f:
+            f.write('standard')
+        d.conclure(reussie=True)
+        self.assertEqual(d.retenue().cle, 'standard')
+        self.assertTrue(d.a_migrer())
 
     def test_echec_avant_bascule_oublie_la_visee(self):
         d.retenir(d.FORMULES['allegee'])
         d.appliquer_ici = lambda *a, **k: (_ for _ in ()).throw(d.PackNonApplique('préparation impossible'))
         with self.assertRaises(d.PackNonApplique):
-            d.installer()
+            d.migrer()
         self.assertEqual(d.retenue().cle, 'allegee')
         self.assertFalse(os.path.exists(d.FICHIER_FORMULE + '.visee'))
 
-    def test_annulation_au_choix_de_la_formule(self):
-        self.choix = -1
-        d.installer()
+    def test_completer_n_installe_que_les_manquantes(self):
+        d.retenir(d.UNIQUE)
+        self.presentes = set(d.UNIQUE.extensions) - {d.VSTREAM, d.QRCODE}
+        d.completer()
+        self.assertEqual(self.journal, [('installer', (d.VSTREAM, d.QRCODE)), ('confort', (d.VSTREAM, d.QRCODE)),
+                                        ('vstream', True)])
+        self.assertIn("C'est installé", self.messages[-1])
+
+    def test_completer_extension_toujours_indisponible(self):
+        d.retenir(d.UNIQUE)
+        self.presentes = set(d.UNIQUE.extensions) - {d.INTRO}
+        self.absentes = [d.INTRO]
+        d.completer()
+        self.assertIn('Toujours pas installé', self.messages[-1])
+        self.assertNotIn(('vstream', True), self.journal)
+
+    def test_completer_rien_ne_manque(self):
+        d.retenir(d.UNIQUE)
+        self.presentes = set(d.UNIQUE.extensions)
+        d.completer()
         self.assertEqual(self.journal, [])
+        self.assertIn('sont installées', self.messages[-1])
 
 
 class Coupure(BaseException):
     """Arrêt brutal (courant coupé) : rien ne peut l'intercepter dans le code testé."""
 
 
-class ChangementInterrompu(unittest.TestCase):
-    """Passage Full -> Standard coupé après chaque étape, puis redémarrage (reprise) et contrôle de cohérence."""
-    ETAPES = ('obtenir_pack', 'installer_tout', 'choisir_fond', 'activer', 'franciser', 'regler_confort', 'relier_alkoflix',
-              'relier_vstream', 'viser', 'appliquer_ici', 'conclure', 'nettoyer_paquets_installes')
+class MigrationInterrompue(unittest.TestCase):
+    """Passage 2.0.0 -> version unique coupé après chaque étape, puis redémarrage (reprise) et contrôle de cohérence.
+    Les vrais packs 2.0.0 publiés et le pack 2.0.1 du générateur."""
+    ETAPES = ('obtenir_pack', 'installer_tout', 'choisir_fond', 'regler_confort', 'relier_vstream', 'viser',
+              'appliquer_ici', 'conclure', 'nettoyer_paquets_installes')
 
     def setUp(self):
         sys.path.insert(0, os.path.join(os.path.dirname(SOURCE), 'generateur'))
         import generer
-        self.packs = {f: generer.fabriquer(f) for f in ('standard', 'full')}
+        self.packs = {'unique': generer.fabriquer('unique')}
+        for f in ('allegee', 'standard', 'full'):
+            with open(os.path.join(RACINE, 'packs', 'af3-%s-2.0.0.zip' % f), 'rb') as source:
+                self.packs[f] = source.read()
         self.noms = ('installer_tout', 'obtenir_pack', 'choisir_fond', 'franciser', 'regler_confort', 'relier_alkoflix',
                      'relier_vstream', 'nettoyer_paquets_installes', 'rpc', 'installe', 'changer_habillage', 'place_libre',
                      'version_script', 'ADDON_DATA', 'SAUVEGARDE', 'FICHIER_FORMULE', 'MARQUEUR_PACK', 'noter_etat_avant',
-                     'activer', 'viser', 'appliquer_ici', 'conclure', 'NOS_DONNEES')
+                     'viser', 'appliquer_ici', 'conclure', 'NOS_DONNEES')
         self.vrais = {n: getattr(d, n) for n in self.noms}
-        d.dialog = types.SimpleNamespace(ok=lambda *a: None, yesno=lambda *a: True, select=lambda titre, lignes, **k: self.choix)
+        d.dialog = types.SimpleNamespace(ok=lambda *a: None, yesno=lambda *a: True)
         self.monde()
 
     def tearDown(self):
@@ -301,7 +399,7 @@ class ChangementInterrompu(unittest.TestCase):
             setattr(d, nom, valeur)
         sys.modules['xbmc'].habillage = SKIN
 
-    def monde(self):
+    def monde(self, ancienne='standard'):
         racine = tempfile.mkdtemp(dir=SANDBOX)
         d.ADDON_DATA, d.NOS_DONNEES = racine, os.path.join(racine, 'script.dark-prophet2')
         d.SAUVEGARDE = os.path.join(d.NOS_DONNEES, 'sauvegarde')
@@ -311,29 +409,27 @@ class ChangementInterrompu(unittest.TestCase):
         os.makedirs(os.path.dirname(self.perso))
         with open(self.perso, 'w') as f:
             f.write('<settings><setting id="tf1plus.login">a@exemple.invalid</setting></settings>')
-        self.extensions = {'plugin.video.vstream': True, 'plugin.video.tidb': True, 'script.module.dnspython': True}
-
-        def rpc(methode, params=None):
-            params = params or {}
-            if methode == 'Addons.GetAddonDetails':
-                etat = self.extensions.get(params['addonid'])
-                return {'addon': {'addonid': params['addonid'], 'enabled': etat}} if etat is not None else {}
-            if methode == 'Addons.SetAddonEnabled':
-                self.extensions[params['addonid']] = params['enabled']
-            if methode == 'Addons.GetAddons':
-                return {'addons': [{'addonid': a, 'dependencies': []} for a, e in self.extensions.items() if e]}
-            return {}
-        d.rpc, d.installe, d.changer_habillage = rpc, lambda a: a not in d.ANCIENNE_VERSION, lambda skin: True
-        d.place_libre, d.version_script = lambda c: 10 ** 12, lambda: '2.0.0'
-        for nom in ('installer_tout', 'franciser', 'regler_confort', 'relier_alkoflix', 'relier_vstream', 'noter_etat_avant',
+        d.rpc, d.changer_habillage = (lambda methode, params=None: {}), (lambda skin: True)
+        # Extensions de l'ancienne formule seulement ; la migration ajoute celles de l'ancienne Full.
+        presentes = set(d.ANCIENNES[ancienne].extensions)
+        d.installe = lambda a: a in presentes
+        d.place_libre, d.version_script = lambda c: 10 ** 12, lambda: '2.0.1'
+        for nom in ('franciser', 'regler_confort', 'relier_alkoflix', 'relier_vstream', 'noter_etat_avant',
                     'nettoyer_paquets_installes'):
             setattr(d, nom, lambda *a, **k: True)
+        d.installer_tout = lambda ids: presentes.update(ids) or []
         d.choisir_fond = lambda redemander=True: None
-        d.obtenir_pack = lambda formule, version: (zipfile.ZipFile(io.BytesIO(self.packs[formule])), {}, CONTENU)
+        # Installation 2.0.0 d'origine : son pack, tel que publié, appliqué par le même code de transaction.
+        d.appliquer_ici(zipfile.ZipFile(io.BytesIO(self.packs[ancienne])), d.FORMULES[ancienne], '2.0.0')
+        d.retenir(d.FORMULES[ancienne])
+        d.obtenir_pack = lambda version: (zipfile.ZipFile(io.BytesIO(self.packs['unique'])), {}, CONTENU)
 
-    def installer(self, cle):
-        self.choix = list(d.FORMULES).index(cle)
-        d.installer()
+    def test_etat_2_0_0_coherent_avant_migration(self):
+        for ancienne in ('allegee', 'standard', 'full'):
+            with self.subTest(ancienne=ancienne):
+                self.monde(ancienne)
+                self.assertEqual(d.diagnostic(), [])   # pas de « Réparer » : le passage est proposé à part
+                self.assertEqual(d.formule_du_pack().cle, ancienne)
 
     def test_coupure_apres_chaque_etape(self):
         for etape in self.ETAPES:
@@ -342,8 +438,6 @@ class ChangementInterrompu(unittest.TestCase):
                     if nom not in ('ADDON_DATA', 'SAUVEGARDE', 'FICHIER_FORMULE', 'MARQUEUR_PACK', 'NOS_DONNEES'):
                         setattr(d, nom, self.vrais[nom])
                 self.monde()
-                self.installer('full')
-                self.assertEqual(d.diagnostic(), [])
                 vraie = getattr(d, etape)
 
                 def coupe(*a, vraie=vraie, **k):
@@ -351,7 +445,7 @@ class ChangementInterrompu(unittest.TestCase):
                     raise Coupure()
                 setattr(d, etape, coupe)
                 with self.assertRaises(Coupure):
-                    self.installer('standard')
+                    d.migrer()
                 setattr(d, etape, vraie)
                 sys.modules['xbmc'].habillage = 'skin.estuary'   # redémarrage : le service reprend
                 if d.transaction_en_attente(d.ADDON_DATA):
@@ -361,49 +455,14 @@ class ChangementInterrompu(unittest.TestCase):
                 if ecarts:
                     d.reparer()                                   # proposé par le menu
                     self.assertEqual(d.diagnostic(), [], (etape, ecarts))
+                if d.a_migrer():
+                    d.migrer()                                    # toujours proposé tant que ce n'est pas fait
+                self.assertEqual((d.retenue().cle, d.formule_du_pack().cle), ('unique', 'unique'), etape)
                 with open(self.perso) as f:
                     self.assertIn('a@exemple.invalid', f.read())  # données personnelles jamais touchées
 
-    def test_dependance_utilisee_ailleurs_gardee(self):
-        self.installer('full')
-        vrai = d.rpc
-
-        def rpc(methode, params=None):
-            if methode == 'Addons.GetAddons':
-                return {'addons': [{'addonid': 'plugin.video.autre', 'dependencies': [{'addonid': 'script.module.dnspython', 'optional': False}]}]}
-            return vrai(methode, params)
-        d.rpc = rpc
-        self.installer('standard')
-        self.assertTrue(self.extensions['script.module.dnspython'])     # utilisé par une autre extension
-        self.assertFalse(self.extensions['plugin.video.vstream'])
-        self.assertEqual(d.diagnostic(), [])
-
-    def test_full_sans_extension_facultative_coherente(self):
-        del self.extensions['plugin.video.tidb']          # TheIntroDB n'a pas pu s'installer : on continue sans
-        self.installer('full')
-        self.assertEqual(d.diagnostic(), [])               # pas de « Réparer » proposé indéfiniment
-        self.extensions['plugin.video.vstream'] = False    # obligatoire de la Full éteint : c'est un écart
-        self.assertEqual(d.diagnostic(), ['plugin.video.vstream absent ou éteint'])
-
-    def test_dependance_d_une_extension_gardee_gardee_aussi(self):
-        self.installer('full')
-        vrai = d.rpc
-
-        def rpc(methode, params=None):
-            if methode == 'Addons.GetAddons':   # autre -> vStream -> DNS Python
-                allumees = [a for a, e in self.extensions.items() if e] + ['plugin.video.autre']
-                deps = {'plugin.video.autre': 'plugin.video.vstream', 'plugin.video.vstream': 'script.module.dnspython'}
-                return {'addons': [{'addonid': a, 'dependencies': [{'addonid': deps[a], 'optional': False}] if a in deps else []}
-                                   for a in allumees]}
-            return vrai(methode, params)
-        d.rpc = rpc
-        self.installer('standard')
-        self.assertTrue(self.extensions['plugin.video.vstream'])        # utilisé par une autre extension
-        self.assertTrue(self.extensions['script.module.dnspython'])     # utilisé par vStream, resté allumé
-        self.assertFalse(self.extensions['plugin.video.tidb'])
-
     def test_reinitialiser_sans_sauvegarde_ne_laisse_pas_de_marqueur(self):
-        self.installer('full')
+        d.migrer()
         shutil.rmtree(d.SAUVEGARDE, ignore_errors=True)
         d.reinitialiser()
         self.assertFalse(os.path.exists(d.MARQUEUR_PACK))
@@ -532,7 +591,7 @@ class DemarrageFixe(unittest.TestCase):
     la scène animée d'AF3 (environ 160 Mo de mémoire en moins à l'accueil de l'Allégée, au banc)."""
     def setUp(self):
         self.vrais = {n: getattr(d, n) for n in ('ADDON_DATA', '_demander', '_retenir', 'telecharger_fond', 'FONDS', 'retenue')}
-        d.retenue = lambda: 'standard'
+        d.retenue = lambda: d.UNIQUE
         d.FONDS = (('Essai', 'fond-essai.jpg'),)   # aucun fond distribué en 2.0 : le mécanisme reste testé
         d.ADDON_DATA = tempfile.mkdtemp(dir=SANDBOX)
         os.makedirs(os.path.join(d.ADDON_DATA, d.SKIN))

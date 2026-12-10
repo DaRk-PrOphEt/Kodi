@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Parcours communs aux trois formules : installer, mettre à jour ou changer de formule, réinitialiser.
-Ce qui diffère d'une formule à l'autre est lu dans formules.FORMULES, jamais testé ici."""
+"""Parcours de l'installation unique : installer, mettre à jour, réparer, passer de la 2.0.0 (Allégée, Standard ou
+Full) à la version unique, installer les extensions manquantes, réinitialiser."""
 import json
 import os
 import shutil
@@ -20,22 +20,16 @@ from dp import sauvegardes
 from dp import stockage
 from dp import transactions
 
+# Sans elles, pas d'interface : l'installation s'arrête si l'une manque.
+INDISPENSABLES = (C.SKIN, C.ALKOFLIX, C.CATCHUP)
+
 
 def version_script():
     return xbmcaddon.Addon(C.ID).getAddonInfo('version')
 
 
-def choisir_formule(actuelle=None):
-    """Question « Quelle formule ? » partant de la formule installée (ou de la Standard). None : annulé."""
-    cles = list(formules.FORMULES)
-    depart = actuelle.cle if actuelle else formules.PAR_DEFAUT
-    numero = kodi.dialog().select('Quelle formule ?', [f.libelle for f in formules.FORMULES.values()],
-                                  preselect=cles.index(depart))
-    return None if numero < 0 else formules.FORMULES[cles[numero]]
-
-
 def formule_du_pack():
-    """Formule écrite par le pack en place (marqueur posé par la même transaction que l'interface), ou None."""
+    """Interface écrite par le pack en place (marqueur posé par la même transaction que l'interface), ou None."""
     try:
         with open(C.MARQUEUR_PACK, encoding='utf-8') as source:
             return formules.FORMULES.get(json.load(source).get('formule'))
@@ -44,8 +38,10 @@ def formule_du_pack():
 
 
 def diagnostic():
-    """Écarts entre la formule notée, le pack réellement en place et l'état des extensions ([] : cohérent, ou rien
-    d'installé). Appelé après la reprise d'une mise en place interrompue."""
+    """Écarts entre l'installation notée, le pack réellement en place et les extensions indispensables ([] :
+    cohérent, ou rien d'installé). Une formule de la 2.0.0 cohérente n'est pas un écart (passage proposé à part) ;
+    une extension facultative absente ou éteinte non plus (« Installer les extensions manquantes »). Appelé après la
+    reprise d'une mise en place interrompue."""
     if not transactions.transaction_en_attente(C.ADDON_DATA):
         # Mise en place terminée mais pas confirmée (coupure juste après) : l'interface en place fait foi.
         visee = formules.visee()
@@ -56,80 +52,131 @@ def diagnostic():
         return []
     ecarts = []
     if notee is None or pack is None or pack.cle != notee.cle:
-        ecarts.append('formule notée %s, interface en place %s' % (notee and notee.cle, pack and pack.cle))
-    reference = notee or pack
-    for addon_id in (C.SKIN, C.ALKOFLIX, C.CATCHUP):
+        ecarts.append('installation notée %s, interface en place %s' % (notee and notee.cle, pack and pack.cle))
+    for addon_id in INDISPENSABLES:
         if not kodi.installe(addon_id):
             ecarts.append('%s absent' % addon_id)
-    etats = extensions.etat(formules.PROPRES_FULL)
-    for addon_id in reference.propres:
-        # Une extension facultative (TheIntroDB, DNS Python) peut manquer : l'installation continue sans elle, et
-        # « Réparer » n'y changerait rien. Seule une extension présente mais éteinte est un écart.
-        if etats.get(addon_id) is False or (etats.get(addon_id) is None and addon_id not in C.FACULTATIFS):
-            ecarts.append('%s absent ou éteint' % addon_id)
-    for addon_id in formules.a_desactiver(reference):
-        if etats.get(addon_id) is True and not extensions.utilisateurs(addon_id, sauf=formules.PROPRES_FULL):
-            ecarts.append('%s allumé hors de la Full' % addon_id)
     return ecarts
 
 
+def manquantes():
+    """Extensions de l'installation unique absentes ou éteintes."""
+    return [addon_id for addon_id in formules.UNIQUE.extensions if not kodi.installe(addon_id)]
+
+
 def reparer():
-    """Remet en ordre la formule de l'interface réellement en place (posée par la dernière transaction terminée),
-    ou à défaut la formule notée, par le parcours normal."""
+    """Remet en ordre l'installation par le parcours normal (une 2.0.0 passe alors à la version unique)."""
     formule = formule_du_pack() or formules.retenue()
-    if formule is not None:
-        installer(imposee=formule)
+    if formule is None:
+        return
+    if formules.a_migrer(formule):
+        migrer(formule)
+    else:
+        installer(question="Remettre DaRk-PrOphEt en ordre ?[CR]L'interface est réinstallée et les extensions manquantes "
+                           "installées ; tes comptes, favoris et reprises ne sont pas touchés.")
 
 
 def ancienne_version():
-    """La 1.x (script ou dépôt) encore installée, même désactivée (Addons.GetAddonDetails la voit) : la 2.0 ne
+    """La 1.x (script ou dépôt) encore installée, même désactivée (Addons.GetAddonDetails la voit) : la 2.x ne
     s'installe pas à côté, et ne la supprime jamais."""
     return [addon_id for addon_id in C.ANCIENNE_VERSION
             if kodi.installe(addon_id) or (kodi.rpc('Addons.GetAddonDetails', {'addonid': addon_id}) or {}).get('addon')]
 
 
 def mettre_a_jour():
-    """Nouvelle interface publiée pour la formule en place : même parcours, formule gardée."""
+    """Nouvelle interface publiée : même parcours (une 2.0.0 passe à la version unique)."""
     formule = formules.retenue()
     if formule is None:
+        return
+    if formules.a_migrer(formule):
+        migrer(formule)
         return
     trouvee = mises_a_jour.disponible(formule)
     if trouvee and mises_a_jour.script_trop_ancien(trouvee[1], version_script()):
         kodi.dialog().ok(C.TITRE, mises_a_jour.message_script(trouvee[0], trouvee[1], version_script()))   # sans question
         return
-    installer(imposee=formule, question="Installer la nouvelle interface (formule %s) ?[CR]Tes comptes, favoris, "
-                                        "reprises et réglages personnels ne sont pas touchés.")
+    installer(question="Installer la nouvelle interface ?[CR]Tes comptes, favoris, reprises et réglages personnels ne "
+                       "sont pas touchés.")
 
 
-def installer(imposee=None, question=None):
-    """Installation neuve, mise à jour de l'interface, passage d'une formule à l'autre et réparation : même parcours.
-    Rien n'est modifié tant que les métadonnées signées et le pack ne sont pas vérifiés ; rien n'est remplacé
-    tant que les extensions obligatoires ne sont pas là."""
+def migrer(ancienne=None):
+    """2.0.0 (Allégée, Standard ou Full) -> version unique, sur demande seulement. Kodi n'est pas réinstallé ;
+    comptes, favoris, reprises, listes, synchronisations et réglages personnels restent. Les extensions qui manquent
+    sont installées (ou rallumées) et seules elles reçoivent nos réglages, avec l'intégration de vStream."""
+    ancienne = ancienne or formules.retenue()
+    if not formules.a_migrer(ancienne):
+        return
+    installer(migration=True, question=(
+        "Passer à la version unique de DaRk-PrOphEt (formule %s jusqu'ici) ?[CR]Une seule interface, légère, avec les menus "
+        "de l'Allégée, et les extensions de la Full (vStream, « Passer l'intro »). Kodi n'est pas réinstallé : tes "
+        "comptes, favoris, reprises, listes et réglages personnels restent." % ancienne.libelle))
+
+
+def completer():
+    """Installe (ou rallume) les extensions manquantes, sans toucher à l'interface ni aux réglages des autres."""
+    if formules.retenue() is None:
+        return
+    absentes = manquantes()
+    if not absentes:
+        kodi.dialog().ok(C.TITRE, 'Toutes les extensions de DaRk-PrOphEt sont installées.')
+        return
+    if not kodi.dialog().yesno(C.TITRE, "Installer les extensions manquantes ?[CR]%s.[CR]L'interface et tes réglages ne "
+                                        "sont pas touchés." % noms(absentes)):
+        return
+    if not stockage.controler_place():
+        return
+    restees = extensions.installer_tout(absentes)
+    if restees is None:
+        return
+    integrer([addon_id for addon_id in absentes if kodi.installe(addon_id)])
+    if restees:
+        kodi.dialog().ok(C.TITRE, "Toujours pas installé : %s.[CR]Le dépôt de l'extension est peut-être indisponible pour "
+                                  "le moment : réessaie plus tard. Le reste fonctionne sans." % noms(restees))
+    else:
+        kodi.dialog().ok(C.TITRE, "C'est installé : %s." % noms(absentes))
+
+
+def noms(addon_ids):
+    return ', '.join(C.NOMS.get(addon_id, addon_id) for addon_id in addon_ids)
+
+
+def integrer(nouvelles):
+    """Réglages de confort des extensions qu'on vient d'ajouter, et lecteur vStream de TMDb Helper."""
+    reglages.regler_confort(seulement=nouvelles)
+    if C.VSTREAM in nouvelles:
+        reglages.relier_vstream(True)
+
+
+def installer(question=None, migration=False):
+    """Installation neuve, mise à jour de l'interface, réparation et passage de la 2.0.0 à la version unique : même
+    parcours. Rien n'est modifié tant que les métadonnées signées et le pack ne sont pas vérifiés ; rien n'est
+    remplacé tant que les extensions indispensables ne sont pas là. Une extension facultative indisponible
+    n'arrête rien : elle est citée à la fin."""
     if ancienne_version():
         kodi.dialog().ok(C.TITRE, "L'ancienne version de DaRk-PrOphEt (1.x) est installée sur ce Kodi. La 2.0 s'installe "
                                   "sur une installation de Kodi propre (Kodi désinstallé puis réinstallé, ou ses données "
                                   "effacées) : rien n'a été modifié, et rien de l'ancienne version n'est supprimé.")
         return
     actuelle = formules.retenue()
-    formule = imposee or choisir_formule(actuelle)
-    if formule is None:
-        return
-    question = question or ("Remettre en ordre la formule %s ?[CR]L'interface et les extensions de la formule sont "
-                            "réinstallées ; tes comptes, favoris et reprises ne sont pas touchés." if imposee else
-                            "Installer la formule %s ?[CR]Kodi passera en français. Les réglages actuels de l'interface "
+    formule = formules.UNIQUE
+    question = question or ("Remettre DaRk-PrOphEt en ordre ?[CR]L'interface et les extensions sont réinstallées ; tes "
+                            "comptes, favoris et reprises ne sont pas touchés." if actuelle else
+                            "Installer DaRk-PrOphEt ?[CR]Kodi passera en français. Les réglages actuels de l'interface "
                             "seront remplacés (« Réinitialiser les réglages » remet ceux d'avant).")
-    if not kodi.dialog().yesno(C.TITRE, question % formule.libelle.split(' :')[0]):
+    if not kodi.dialog().yesno(C.TITRE, question):
         return
     # Le pack d'abord : métadonnées signées, empreinte et manifeste vérifiés avant toute modification de Kodi.
     try:
-        archive, pack, contenu = mises_a_jour.obtenir_pack(formule.cle, version_script())
+        archive, pack, contenu = mises_a_jour.obtenir_pack(version_script())
     except mises_a_jour.Refus as erreur:
         kodi.dialog().ok(C.TITRE, "%s[CR]Rien n'a été modifié." % erreur)
         return
     if not stockage.controler_place():
         return
     reglages.noter_etat_avant()
-    if not extensions.installer_tout(formule.extensions):
+    avant = set(a for a in formule.extensions if kodi.installe(a))
+    absentes = extensions.installer_tout(formule.extensions)
+    if absentes is None:
         return
     # Une dépendance que Kodi vient d'installer peut être dans une version signalée incompatible.
     probleme = mises_a_jour.bloquees(contenu)
@@ -139,13 +186,14 @@ def installer(imposee=None, question=None):
                                   % (nom, installee, (' (%s)' % raison) if raison else ''))
         return
     fond = interface.choisir_fond(redemander=actuelle is None)
-    eteintes = formules.a_desactiver(formule)
-    extensions.activer(formule.propres, True)   # rallumées si un passage précédent les avait éteintes
-    extensions.activer(eteintes, False)
-    reglages.franciser()
-    reglages.regler_confort(eteintes)
-    reglages.relier_alkoflix()
-    reglages.relier_vstream(C.VSTREAM in formule.propres)
+    if migration:
+        # Les réglages de Kodi et des extensions déjà là ont pu être changés depuis la 2.0.0 : on n'y touche pas.
+        integrer([a for a in formule.extensions if a not in avant and kodi.installe(a)])
+    else:
+        reglages.franciser()
+        reglages.regler_confort()
+        reglages.relier_vstream(kodi.installe(C.VSTREAM))
+        reglages.relier_alkoflix()
     formules.viser(formule)   # confirmée par la reprise si la mise en place est interrompue
     try:
         actif = packs.appliquer_ici(archive, formule, version_script(), apres=(lambda: interface.poser_fond(fond)) if fond else None)
@@ -159,8 +207,11 @@ def installer(imposee=None, question=None):
         kodi.dialog().ok(C.TITRE, "Réglages copiés, mais l'habillage n'a pas pu être activé.[CR]"
                                   "Active Arctic Fuse 3 dans Paramètres > Interface.")
         return
-    kodi.annoncer("C'est installé (formule %s).[CR]Si des menus manquent, redémarre Kodi une fois."
-                  % formule.libelle.split(' :')[0])
+    fin = "C'est installé.[CR]Si des menus manquent, redémarre Kodi une fois."
+    if absentes:
+        fin += ("[CR]Non installé pour le moment : %s (dépôt indisponible ?). « Installer les extensions manquantes », "
+                "dans DaRk-PrOphEt, le réessaie sans toucher au reste." % noms(absentes))
+    kodi.annoncer(fin)
 
 
 def reinitialiser():

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Entrée « Chercher dans vStream » du menu d'un film ou d'une série (version Full) :
+# Entrée « Chercher dans vStream » du menu d'un film ou d'une série (visible si vStream est installé) :
 # quand alkoFlix ne trouve pas de lien, vStream cherche le même titre dans ses sources.
 import sys
 from urllib.parse import quote

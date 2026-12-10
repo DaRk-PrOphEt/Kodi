@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Définition commune de l'interface des trois formules (Allégée, Standard, Full).
+"""Définition de l'interface unique de la 2.0.1 (celle de l'Allégée de la 2.0.0, avec les accès à vStream).
 
-Tout ce qui est partagé (menu latéral, sous-menus = vraies catégories d'alkoFlix, icônes, menu Options) est écrit
-UNE fois ici ; les formules ne diffèrent que par les rangées (RANGEES) et quelques réglages (REGLAGES).
+Menu latéral, sous-menus (vraies catégories d'alkoFlix), icônes, rangées de menus, menu Options et réglages d'Arctic
+Fuse 3. Les packs 2.0.0 (Allégée, Standard, Full) restent publiés tels quels et ne sont plus fabriqués.
 Une « rangée de menus » est le sous-menu de la rubrique servi par Skin Variables (natif d'Arctic Fuse 3, lu dans
 un fichier local : aucun appel à alkoFlix pour l'afficher).
 """
@@ -13,9 +13,10 @@ SKIN = 'skin.arctic.fuse.3'
 ALKO = 'plugin://plugin.video.alkoflix/?'
 CATCHUP = 'plugin://plugin.video.catchuptvandmore/resources/lib/'
 VSTREAM = 'plugin://plugin.video.vstream/'
-FORMULES = ('allegee', 'standard', 'full')
-# Rangées dont le contenu dépend des favoris et des lectures : rechargées seules par le service (dp.listes).
-RELOAD = '&reload=$INFO[Window(Home).Property(DarkProphet.Listes)]'
+FORMULES = ('unique',)
+# Clé de chaque interface dans les métadonnées signées (dp.formules.CLE_PUBLIEE) : un script 2.0.0 n'admet que les
+# clés allegee, standard et full ; l'interface unique prend la place de la Full, son manifeste dit « unique ».
+CLES_PUBLIEES = {'unique': 'full'}
 
 # Deux icônes par entrée de sous-menu, vérifiées au banc (lot 3) :
 # - en rangée de tuiles : une icône d'Arctic Fuse 3 nommée « Default… » (dossier media de l'habillage), que
@@ -142,7 +143,7 @@ RUBRIQUES = (
     ('1109', 'Autres', 'layer-group', alko(name='Favoris', iconImage='favourites.png', mode='catalogue.alkopaste_global_favourites')),
 )
 
-# --- Sous-menus : les vraies catégories d'alkoFlix (et de Catch-up TV), communes aux trois formules. ------------
+# --- Sous-menus : les vraies catégories d'alkoFlix (et de Catch-up TV). ------------
 REPRENDRE = entree('reprendre', 'Reprendre', alko(mode='navigator.in_progress_combined', progress_group='all', name='Reprendre'),
                    icone('reprendre'))
 MA_LISTE = entree('ma-liste', 'Ma liste', alko(mode='navigator.watchlist_combined', name='Ma liste', progress_group='all'),
@@ -220,10 +221,12 @@ SOUS_MENUS = {
 }
 # Le sous-menu « Dessins animés » du menu latéral réunit les deux.
 SOUS_MENUS['1103'] = SOUS_MENUS['1103films'][:2] + SOUS_MENUS['1103series'][:2] + SOUS_MENUS['1103films'][4:6] + SOUS_MENUS['1103series'][4:]
-# Full : accès à vStream dans « Autres », sans rangée de jaquettes en plus.
-VSTREAM_ENTREES = [entree('vstream', 'vStream', VSTREAM, icone('extension')),
-                   entree('vstream-chercher', 'Rechercher dans vStream',
-                          VSTREAM + '?site=cHome&function=showMenuSearch&title=Recherche+directe&sFav=showMenuSearch', icone('chercher'))]
+# Accès à vStream dans « Autres », sans rangée de jaquettes : par le script, qui dit quoi faire si vStream (facultatif)
+# n'est pas installé au lieu de laisser Kodi afficher une erreur.
+VSTREAM_ENTREES = [entree('vstream', 'vStream', 'RunScript(%s,vstream)' % ID, icone('extension'), target=''),
+                   entree('vstream-chercher', 'Rechercher dans vStream', 'RunScript(%s,vstream,chercher)' % ID, icone('chercher'),
+                          target='')]
+SOUS_MENUS['1109'] = SOUS_MENUS['1109'] + VSTREAM_ENTREES
 
 
 def menu_natif(cle, label, menu):
@@ -234,43 +237,23 @@ def menu_natif(cle, label, menu):
             'path': 'plugin://script.skinvariables/?info=get_shortcuts_node&menu=%stuilessubmenu&skin=%s' % (menu, SKIN)}
 
 
-def jaquettes(base, label, limite='20', listes=False):
-    """Rangée dynamique de jaquettes (appel à alkoFlix à l'affichage de la rubrique). listes : contenu lié aux favoris
-    ou aux lectures, rechargé seul par le service quand il change."""
-    return dict(base, label=label, widget_style='Poster', widget_limit=limite, guid=guid('rangee', base['guid'][9:]),
-                path=base['path'] + (RELOAD if listes else ''))
-
-
-def _par_cle(menu, cle):
-    return next(e for e in SOUS_MENUS[menu] if e['guid'] == guid(cle))
-
-
-# --- Rangées de chaque rubrique, par formule. -----------------------------------------------------------------
-def rangees(formule):
-    dyn = formule != 'allegee'
-    r = {
-        'home': ([jaquettes(REPRENDRE, 'Reprendre', '15', listes=True)] if dyn else []) + [menu_natif('acces', 'Accès rapides', 'home')],
-        '1101': ([jaquettes(_par_cle('1101', 'film-tendances'), 'Films du moment')] if dyn else [])
-        + [menu_natif('films', 'Catégories', '1101')],
-        '1102': ([jaquettes(_par_cle('1102', 'serie-tendances'), 'Séries du moment')] if dyn else [])
-        + [menu_natif('series', 'Catégories', '1102')],
-        '1103': ([jaquettes(_par_cle('1103films', 'anim-film-tendances'), "Films d'animation")] if dyn else [])
-        + [menu_natif('anim-films', "Films d'animation : catégories", '1103films')]
-        + ([jaquettes(_par_cle('1103series', 'anim-serie-tendances'), 'Séries animées')] if dyn else [])
-        + [menu_natif('anim-series', 'Séries animées : catégories', '1103series')],
+# --- Rangées de chaque rubrique : des rangées de menus seulement (aucune rangée dynamique ni Spotlight). -----------
+def rangees(formule='unique'):
+    return {
+        'home': [menu_natif('acces', 'Accès rapides', 'home')],
+        '1101': [menu_natif('films', 'Catégories', '1101')],
+        '1102': [menu_natif('series', 'Catégories', '1102')],
+        '1103': [menu_natif('anim-films', "Films d'animation : catégories", '1103films'),
+                 menu_natif('anim-series', 'Séries animées : catégories', '1103series')],
         '1104': [menu_natif('tv', 'TV & Replay', '1104')],
         '1106': [menu_natif('docs', 'Documentaires', '1106')],
         '1108': [menu_natif('spectacles', 'Spectacles', '1108')],
         '1109': [menu_natif('autres', 'Autres', '1109')],
     }
-    return r
 
 
-def sous_menus(formule):
-    menus = {cle: list(v) for cle, v in SOUS_MENUS.items()}
-    if formule == 'full':
-        menus['1109'] = menus['1109'] + VSTREAM_ENTREES
-    return menus
+def sous_menus(formule='unique'):
+    return {cle: list(v) for cle, v in SOUS_MENUS.items()}
 
 
 # --- Recherche d'Arctic Fuse 3 (fenêtre Recherche) : le mot tapé est ajouté à la fin de l'adresse. alkoFlix utilise
@@ -282,15 +265,13 @@ RECHERCHE = [
      'path': ALKO + 'mode=build_tvshow_list&action=tmdb_tv_search&catalogue_only=true&name=S%C3%A9ries&query='},
 ]
 
-# --- Menu Options : identique dans les trois formules. ----------------------------------------------------------
+# --- Menu Options. ----------------------------------------------------------
 OPTIONS = [entree('extensions', 'Extensions', 'ActivateWindow(addonbrowser)', icone_skin('puzzle-piece'), target=''),
            entree('assistant', 'DaRk-PrOphEt', 'RunScript(%s)' % ID, icone_skin('screwdriver-wrench'), target=''),
            entree('quitter', '$LOCALIZE[13009]', 'Quit()', icone_skin('power'), target='')]
 
-# --- Réglages d'Arctic Fuse 3 propres à chaque formule (le reste vient de socle/settings.xml). ----------------
-_SPOTLIGHT = alko(mode='build_movie_list', action='alkopaste_catalogue', catalogue_section='films', catalogue_sort='tmdb_trending',
-                  fav_type='movie', name='À la une', iconImage='trending.png')
-REGLAGES_COMMUNS = {
+# --- Réglages d'Arctic Fuse 3 de l'interface (le reste vient de socle/settings.xml). ------------------------------
+REGLAGES = {'unique': {
     'optionstiles.03.include': 'SystemInfo', 'optionstiles.03.label': '', 'optionstiles.03.path': '', 'optionstiles.03.icon': '',
     'startup.enablehubpreloading': 'false',     # aucun préchargement des rubriques
     'seasonaltheme.enable': 'false',
@@ -300,21 +281,11 @@ REGLAGES_COMMUNS = {
     'HomeSwitcher.1103.Spotlight.Path': 'noop', 'HomeSwitcher.1104.Spotlight.Path': 'noop',
     'HomeSwitcher.1106.Spotlight.Path': 'noop', 'HomeSwitcher.1108.Spotlight.Path': 'noop',
     'HomeSwitcher.1109.Spotlight.Path': 'noop',
-}
-REGLAGES = {
-    'allegee': dict(REGLAGES_COMMUNS, **{
-        # Cible vide : AF3 ne dessine aucune mise en avant et sélectionne d'office la première rangée (accès
-        # rapides) au démarrage, sans rien de notre côté (lot 5 ; avec une cible, la sélection restait sur une mise en
-        # avant vide et les accès rapides étaient rejetés en bas de l'écran).
-        'HomeSwitcher.Home.Spotlight.Target': '',
-        'HomeSwitcher.Home.Spotlight.Path': 'noop', 'HomeSwitcher.Home.Spotlight.Label': 'None',
-        'HomeSwitcher.home.Spotlight.Limit': '', 'HomeSwitcher.home.Spotlight.icon': '',
-        'tmdbhelper.enableblur': 'false', 'background.disablevideo': 'true', 'spotlight.enableslide': 'false',
-        'homeswitcher.1103.mode': 'Standard'}),
-    'standard': dict(REGLAGES_COMMUNS, **{
-        'HomeSwitcher.Home.Spotlight.Path': _SPOTLIGHT, 'HomeSwitcher.Home.Spotlight.Label': 'À la une',
-        'HomeSwitcher.home.Spotlight.Limit': '10', 'HomeSwitcher.home.Spotlight.icon': icone('tendances'),
-        'tmdbhelper.enableblur': 'true', 'background.disablevideo': 'false', 'spotlight.enableslide': 'false',
-        'homeswitcher.1103.mode': 'Standard'}),
-}
-REGLAGES['full'] = dict(REGLAGES['standard'])
+    # Cible vide : AF3 ne dessine aucune mise en avant et sélectionne d'office la première rangée (accès rapides) au
+    # démarrage, sans rien de notre côté (lot 5 ; avec une cible, la sélection restait sur une mise en avant vide et les
+    # accès rapides étaient rejetés en bas de l'écran).
+    'HomeSwitcher.Home.Spotlight.Target': '',
+    'HomeSwitcher.Home.Spotlight.Path': 'noop', 'HomeSwitcher.Home.Spotlight.Label': 'None',
+    'HomeSwitcher.home.Spotlight.Limit': '', 'HomeSwitcher.home.Spotlight.icon': '',
+    'tmdbhelper.enableblur': 'false', 'background.disablevideo': 'true', 'spotlight.enableslide': 'false',
+    'homeswitcher.1103.mode': 'Standard'}}

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Recherche par titre limitée au catalogue d'alkoFlix (rubriques « Rechercher » des pages)."""
+"""Recherche par titre limitée au catalogue d'alkoFlix (rubriques « Rechercher » des pages) et accès à vStream
+(menu « Autres »)."""
 from urllib.parse import quote
 
 import xbmc
@@ -7,6 +8,21 @@ import xbmcaddon
 
 from dp import constantes as C
 from dp import kodi
+
+VSTREAM = {'': 'plugin://%s/' % C.VSTREAM,
+           'chercher': 'plugin://%s/?site=cHome&function=showMenuSearch&title=Recherche+directe&sFav=showMenuSearch' % C.VSTREAM}
+
+
+def vstream(page=''):
+    """Menu « Autres » : vStream, ou sa recherche. Facultatif : s'il manque, on dit comment l'installer."""
+    if page not in VSTREAM:
+        return
+    if not kodi.installe(C.VSTREAM):
+        kodi.dialog().ok(C.TITRE, "vStream n'est pas installé (ou il est désactivé).[CR]Ouvre DaRk-PrOphEt (Options) puis « Installer "
+                                  "les extensions manquantes ».")
+        return
+    xbmc.executebuiltin('ActivateWindow(Videos,"%s",return)' % VSTREAM[page])
+
 
 def rechercher(genre='', sections=''):
     """Recherche par titre limitée au catalogue d'alkoFlix : on ne propose que

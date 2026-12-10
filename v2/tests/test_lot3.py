@@ -281,14 +281,13 @@ class PlaceAvantInstallation(unittest.TestCase):
                                                   'obtenir_pack', 'version_script')}
         self.questions, self.messages, self.appels, self.reponses = [], [], [], []
         # Pack signé déjà vérifié (testé à part) : le contrôle de place vient juste après.
-        d.obtenir_pack = lambda formule, version: ('ARCHIVE', {}, {'emis': '2026-12-01', 'bloques': []})
-        d.version_script = lambda: '2.0.0'
-        d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]), yesno=self.repondre,
-                                         select=lambda titre, lignes, **k: 1)   # formule Standard
+        d.obtenir_pack = lambda version: ('ARCHIVE', {}, {'emis': '2026-12-01', 'bloques': []})
+        d.version_script = lambda: '2.0.1'
+        d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]), yesno=self.repondre)
         d.noter_etat_avant = lambda: None
-        d.installer_tout = lambda ids: self.appels.append('installer') or False
+        d.installer_tout = lambda ids: self.appels.append('installer') and None
         d.installe = lambda a: False
-        self.besoin = sum(d.TAILLES_ARCTIC.values()) + d.TAILLE_RESTE   # Kodi neuf
+        self.besoin = sum(d.TAILLES_ARCTIC.values()) + d.TAILLE_RESTE + d.TAILLE_COMPLEMENTS   # Kodi neuf
 
     def tearDown(self):
         for nom, valeur in self.vrais.items():
@@ -309,7 +308,7 @@ class PlaceAvantInstallation(unittest.TestCase):
         self.assertEqual(len(self.questions), 1)
 
     def test_place_reduite_mais_dependances_deja_la(self):
-        lourds = set(d.TAILLES_ARCTIC) - {d.SKIN}
+        lourds = (set(d.TAILLES_ARCTIC) - {d.SKIN}) | set(d.COMPLEMENTS)
         d.installe = lambda a: a in lourds         # seul le skin manque
         self.libre(400)
         self.reponses = [True]
@@ -336,6 +335,19 @@ class PlaceAvantInstallation(unittest.TestCase):
         self.assertEqual(self.appels, [])
         self.assertIn('ne peut pas aboutir', self.messages[-1])
         self.assertIn('estimation', self.messages[-1])
+
+    def test_migration_stockage_plein_refusee(self):
+        """2.0.0 Standard (Arctic Fuse 3 déjà là) : il faut encore la place de vStream, DNS Python et TheIntroDB."""
+        d.installe = lambda a: a in d.TAILLES_ARCTIC
+        self.libre(10)
+        self.reponses = [True]
+        d.installer()
+        self.assertEqual(self.appels, [])
+        self.assertIn('ne peut pas aboutir', self.messages[-1])
+        self.libre(500)
+        self.reponses = [True]
+        d.installer()
+        self.assertEqual(self.appels, ['installer'])
 
     def test_place_inconnue_on_informe_et_on_continue(self):
         self.libre(None)

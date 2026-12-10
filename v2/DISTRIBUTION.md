@@ -10,12 +10,12 @@ version, et ce que la signature protège… ou ne protège pas. Les outils cité
 | Extensions | `repository.dark-prophet`, `script.dark-prophet` | `repository.dark-prophet2`, `script.dark-prophet2` |
 | Catalogue Kodi | `…/main/repo/zips/` | `https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/depot/zips/` |
 | Page d'installation | `https://dark-prophet.github.io/Kodi/` | `https://dark-prophet.github.io/Kodi/v2/` |
-| Interface (packs) | `packs/` | `v2/packs/af3-<formule>-<version>.zip` + `v2/packs/derniere.json` (signé) |
+| Interface (packs) | `packs/` | `v2/packs/af3-<clé>-<version>.zip` + `v2/packs/derniere.json` (signé) |
 
 - **Le script et ses dépendances** passent par le dépôt Kodi : Kodi les met à jour lui-même (mises à jour natives,
   inchangées). Le dépôt 2.x contient aussi, copiés octet pour octet, les dépôts tiers dont le script a besoin
   (`v2/depot/tiers`, origines et empreintes dans `PROVENANCE.json`, contrôle : `provenance.py`, `--amont` à la main).
-- **L'interface** (pack Arctic Fuse 3 de la formule) est téléchargée par le script lui-même, seulement si les
+- **L'interface** (pack Arctic Fuse 3) est téléchargée par le script lui-même, seulement si les
   métadonnées signées `derniere.json` l'annoncent, et seulement si l'archive a exactement la taille et l'empreinte
   SHA-256 signées.
 - Le script 2.x **refuse de s'installer** si la 1.x est présente (message : partir d'une installation de Kodi propre) et
@@ -31,10 +31,29 @@ script propose ensuite l'interface. Tant que le script est trop ancien, l'assist
 toujours **dans le même push** le nouveau script (dépôt) et les nouvelles métadonnées : un appareil ne peut pas
 recevoir une interface que son script ne sait pas installer.
 
+### 2.0.1 : clés de publication et passage depuis la 2.0.0
+
+- Un script 2.0.0 n'admet dans `derniere.json` que les clés `allegee`, `standard` et `full` (toute autre clé fait
+  rejeter le fichier entier) et attend `af3-<clé>-<version>.zip`. L'interface unique est donc publiée sous la clé
+  **`full`** (`af3-full-2.0.1.zip`, `script_min` 2.0.1) ; son manifeste dit `unique`, et le script 2.0.1 n'accepte
+  que lui (le pack Full 2.0.0 est refusé : « autre formule »).
+- `publier.py preparer` recopie telles quelles les entrées `allegee` et `standard` 2.0.0 de la publication en place
+  (mêmes noms, mêmes octets, jamais refabriqués) : à garder au moins jusqu'au renouvellement de décembre 2027.
+- Ce que voit un appareil encore en 2.0.0 avec le n° 3 : Allégée et Standard, rien de nouveau (leur interface 2.0.0
+  reste installable) ; Full, « Kodi doit d'abord mettre DaRk-PrOphEt à jour », sans rien installer. Kodi met ensuite
+  le script à jour de lui-même ; la 2.0.1 propose alors le passage à la version unique (une notification, une entrée
+  de l'assistant), jamais imposé.
+- `NUMERO_MIN` = 3 dans le script 2.0.1 : le n° 3 doit partir **dans le même push** que le script 2.0.1. Si un cache
+  de GitHub sert encore le n° 2 quelques minutes, l'appareil répond « pas encore à jour, réessaie dans quelques
+  minutes » et ne retient rien. Tant que le n° 3 n'est pas signé, la CI échoue à l'étape « Métadonnées signées »
+  (n° inférieur au `NUMERO_MIN` du script) : c'est voulu, la branche ne peut pas être publiée sans lui.
+- Compatibilité contrôlée par `test_lot4_distribution.Publication201` avec le code exact de la 2.0.0 publiée
+  (`v2/depot/zips/script.dark-prophet2/script.dark-prophet2-2.0.0.zip`).
+
 ### Vérification automatique (appareil)
 
 - Au démarrage de Kodi, le service lit un petit fichier (`verification.json`) ; rien d'autre (ni réseau, ni zip, ni
-  signature), y compris dans l'Allégée.
+  signature).
 - Le service pose une alarme de Kodi pour la prochaine vérification : **10 minutes** après le démarrage si elle est
   due (au plus une fois par semaine ; un jour après un échec ; ou tout de suite après une mise à jour du script par
   Kodi), sinon à son échéance. Après chaque vérification, l'alarme se repose d'elle-même (une semaine après une
@@ -112,7 +131,7 @@ Rien n'est publié par la CI : la mise en ligne est un push sur `main`, fait à 
    https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/packs/` (après la durée du cache, voir § 4).
 
 Ordre garanti : les archives et les fonds d'écran sont des fichiers **nouveaux et immuables**
-(`af3-standard-2.0.1.zip`… ; un fond modifié doit changer de nom, `preparer` le refuse sinon) ; l'ancien
+(`af3-full-2.0.2.zip`… ; un fond modifié doit changer de nom, `preparer` le refuse sinon) ; l'ancien
 `derniere.json` n'annonce que d'anciens fichiers, toujours présents. Il n'existe donc aucun moment où les
 métadonnées annoncent un fichier absent. Dans le dépôt Kodi, `generer_depot.py` garde les 3 dernières versions de
 chaque extension.
@@ -227,4 +246,4 @@ Rien n'a été modifié dans les réglages GitHub. Pas à pas, depuis github.com
 2. Paramètres > Gestionnaire de fichiers > Ajouter une source : `https://dark-prophet.github.io/Kodi/v2/`.
 3. Extensions > Installer depuis un fichier zip > cette source > `repository.dark-prophet2-x.y.z.zip`.
 4. Extensions > Installer depuis un dépôt > DaRk-PrOphEt 2 Repo > Programmes > DaRk-PrOphEt.
-5. Ouvrir DaRk-PrOphEt > Installer DaRk-PrOphEt > choisir la formule.
+5. Ouvrir DaRk-PrOphEt > Installer DaRk-PrOphEt (une seule installation, aucun choix).

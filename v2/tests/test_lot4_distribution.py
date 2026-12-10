@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Outils de distribution (v2/distribution) : règles qui protègent l'éditeur d'une erreur de publication."""
+import json
 import os
 import re
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
@@ -110,6 +112,74 @@ class Creation(unittest.TestCase):
             self.assertEqual(os.stat(seconde[1]).st_mode & 0o777, 0o600)
         finally:
             shutil.rmtree(dossier)
+
+
+class Publication201(unittest.TestCase):
+    """Métadonnées de la 2.0.1 (n° 3) telles que `publier.py preparer` les écrit, contrôlées par le script 2.0.1 ET par
+    le code exact de la 2.0.0 publiée (v2/depot/zips/script.dark-prophet2/script.dark-prophet2-2.0.0.zip)."""
+    ZIP_200 = os.path.join(K.V2, 'depot', 'zips', K.ID_SCRIPT, K.ID_SCRIPT + '-2.0.0.zip')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dossier = tempfile.mkdtemp()
+        vrai = publier.A_SIGNER
+        publier.A_SIGNER = os.path.join(cls.dossier, 'a-signer.json')
+        try:
+            cls.contenu, _ = publier.preparer(numero=3, emis='2026-12-10')
+        finally:
+            publier.A_SIGNER = vrai
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dossier)
+
+    def test_cle_full_pour_l_interface_unique_entrees_2_0_0_gardees(self):
+        packs = self.contenu['packs']
+        self.assertEqual(sorted(packs), ['allegee', 'full', 'standard'])
+        self.assertEqual(packs['full']['fichier'], 'af3-full-2.0.1.zip')
+        self.assertEqual(packs['full']['script_min'], '2.0.1')
+        avant = publier.lire_charge(K.METADONNEES)['packs']
+        for cle in ('allegee', 'standard'):
+            self.assertEqual(packs[cle], avant[cle])   # mêmes octets, même nom : rien de reconstruit
+        self.assertEqual(self.contenu['script']['version'], '2.0.1')
+        self.assertGreaterEqual(self.contenu['numero'], M.constantes.NUMERO_MIN)
+
+    def test_compatible_avec_le_code_exact_de_la_2_0_0(self):
+        bac = os.path.join(self.dossier, 'v200')
+        with zipfile.ZipFile(self.ZIP_200) as z:
+            z.extractall(bac)
+        chemin = os.path.join(self.dossier, 'contenu.json')
+        with open(chemin, 'w', encoding='utf-8') as sortie:
+            json.dump(self.contenu, sortie)
+        # Processus à part : le module dp de la 2.0.0 ne doit pas croiser celui de la 2.0.1.
+        programme = r"""
+import json, os, sys, zipfile
+sys.path.insert(0, %(distribution)r)
+import commun as K
+m = K.modules_du_script(%(script)r)
+assert m.constantes.NUMERO_MIN == 0 and m.mises_a_jour.FORMULES == ('allegee', 'standard', 'full'), 'pas le code 2.0.0'
+contenu = json.load(open(%(contenu)r, encoding='utf-8'))
+m.mises_a_jour.valider(contenu)                       # une clé inconnue ferait rejeter tout le fichier
+resultats = {}
+for formule in ('allegee', 'standard', 'full'):
+    try:
+        pack = m.mises_a_jour.choisir_pack(contenu, formule, '2.0.0')
+    except m.mises_a_jour.Refus as erreur:
+        resultats[formule] = 'refus : %%s' %% erreur
+        continue
+    with open(os.path.join(%(packs)r, pack['fichier']), 'rb') as source:
+        archive = zipfile.ZipFile(source)
+        resultats[formule] = m.archives.verifier_pack(archive, formule, '2.0.0', pack['version']) or 'accepte'
+print(json.dumps(resultats))
+""" % {'distribution': os.path.join(K.V2, 'distribution'), 'script': os.path.join(bac, K.ID_SCRIPT), 'contenu': chemin,
+       'packs': K.PACKS}
+        sortie = subprocess.run([sys.executable, '-I', '-c', programme], capture_output=True, text=True, timeout=60)
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        resultats = json.loads(sortie.stdout)
+        self.assertEqual(resultats['allegee'], 'accepte')
+        self.assertEqual(resultats['standard'], 'accepte')
+        # Une Full 2.0.0 n'installe rien : elle est invitée à laisser Kodi mettre le script à jour d'abord.
+        self.assertIn("d'abord la mise à jour de DaRk-PrOphEt (2.0.1 minimum, tu as la 2.0.0)", resultats['full'])
 
 
 if __name__ == '__main__':

@@ -18,6 +18,10 @@ TAILLES_ARCTIC = {C.SKIN: 70, 'resource.images.arctic.splash': 160, 'resource.im
                   'resource.font.inter.unicode': 40, C.TMDBHELPER: 25}
 # Le reste : alkoFlix et ses bases (82 Mo au premier usage), Catch-up TV et ses logos, langue, YouTube, modules.
 TAILLE_RESTE = 220
+# vStream, DNS Python et TheIntroDB (ancienne Full) : ce qu'ajoute le passage d'une Allégée ou d'une Standard de la
+# 2.0.0 à la version unique, ou « Installer les extensions manquantes ». Archives comprises, avec de la marge.
+COMPLEMENTS = (C.VSTREAM, C.DNS, C.INTRO)
+TAILLE_COMPLEMENTS = 30
 ARCHIVE = re.compile(r'^(?P<id>.+)-(?P<version>\d[\w.+~ -]*)\.zip$')   # Kodi écrit « 1.0.0 matrix.1 » pour 1.0.0+matrix.1
 
 
@@ -26,9 +30,11 @@ def evaluer_place():
     donne pas son espace libre), 'juste' (moins de 125 % de l'estimation) ou 'insuffisante' (moins de 75 % :
     l'écart dépasse ce que l'imprécision de l'estimation peut expliquer)."""
     manquants = [addon_id for addon_id in TAILLES_ARCTIC if not kodi.installe(addon_id)]
-    if not manquants:
+    besoin = sum(TAILLES_ARCTIC[addon_id] for addon_id in manquants) + (TAILLE_RESTE if manquants else 0)
+    if any(not kodi.installe(addon_id) for addon_id in COMPLEMENTS):
+        besoin += TAILLE_COMPLEMENTS
+    if not besoin:
         return 'ok', None, 0
-    besoin = sum(TAILLES_ARCTIC[addon_id] for addon_id in manquants) + TAILLE_RESTE
     libre = transactions.place_libre(C.PAQUETS)
     if libre is None:
         return 'inconnue', None, besoin

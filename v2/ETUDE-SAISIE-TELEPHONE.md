@@ -1,6 +1,20 @@
-# Saisie par téléphone : solutions étudiées (lots 2 à 5)
+# Saisie par téléphone : solutions étudiées (lots 2 à 5, 2.0.1)
 
-## Déci## Décision (lot 5, 03/12/2026) : abandonnée pour la 2.0
+## Décision 2.0.1 (10/12/2026) : rétablie pour les adresses, sans cryptographie écrite à la main
+
+À la demande de l'éditeur, la saisie des **adresses** (identifiants) Catch-up TV depuis un téléphone revient, à partir
+du code du lot 3 (`dp/telephone.py`), avec ces différences : plus de chiffrement ni de signature en JavaScript (une
+construction maison, exclue), un simple formulaire HTML sans JavaScript ; session de 5 minutes au plus ; adresse
+privée exigée ; arrêt aussi à la première erreur ; avertissement affiché avant l'ouverture, sur Kodi et sur la page :
+« réseau de confiance seulement ; la page n'est ni chiffrée ni authentifiée ». Les mots de passe restent saisis dans
+Kodi : la conclusion ci-dessous n'a pas changé (aucune solution simple n'authentifie Kodi auprès du téléphone).
+
+Risques résiduels, acceptés pour des adresses (qui ne sont pas des secrets) : sur le même réseau, un appareil
+malveillant peut lire l'adresse saisie et le jeton de la session (HTTP en clair), répondre à la place de Kodi ou
+envoyer une saisie avant l'utilisateur (une seule est acceptée : l'utilisateur voit ensuite l'adresse enregistrée dans
+« Mes identifiants Catch-up TV » et peut la corriger). Un Wi-Fi public ou partagé ne convient pas.
+
+## Décision (lot 5, 03/12/2026) : abandonnée pour la 2.0
 
 La saisie depuis un téléphone est **retirée** du script : plus de serveur HTTP de saisie, plus de page JavaScript,
 plus de chiffrement écrit à la main (SHA-256 en mode compteur + HMAC en JavaScript, assimilable à de la
@@ -12,7 +26,7 @@ option ne réunit simplicité, absence de service en ligne et authentification r
 Version précédente (lots 2-3, retirée) : le téléphone transmettait seulement les adresses, chiffrées contre
 l'écoute du Wi-Fi, mais sans protection contre un attaquant actif du réseau local.
 
-roblème
+## Problème
 
 Une page servie en HTTP sur le réseau local peut être **modifiée** par un attaquant actif du même réseau (ARP
 spoofing, point d'accès pirate) : il peut y injecter du code qui lit ce qu'on tape. Seule une **authentification du

@@ -22,11 +22,13 @@ FLUX = 'inputstream.adaptive'
 YOUTUBE = 'plugin.video.youtube'
 # « Épisode suivant » à la fin d'un épisode : alkoFlix s'en sert d'office, mais ne l'installe pas.
 UPNEXT = 'service.upnext'
-# Full : bouton « Passer l'intro / le résumé / le générique » (base communautaire TheIntroDB).
+# Bouton « Passer l'intro / le résumé / le générique » (base communautaire TheIntroDB).
 INTRO = 'plugin.video.tidb'
-# Full : vStream s'en sert pour joindre les sites que les fournisseurs d'accès bloquent par DNS, dans son
+# vStream s'en sert pour joindre les sites que les fournisseurs d'accès bloquent par DNS, dans son
 # propre processus, sans toucher aux DNS du système. Hors de tout dépôt : notre dépôt le sert tel quel.
 DNS = 'script.module.dnspython'
+# QR code de la saisie des identifiants Catch-up TV depuis un téléphone (dp/telephone.py) : pur Python, sans dépendance.
+QRCODE = 'script.module.pyqrcode'
 TMDBHELPER = 'plugin.video.themoviedb.helper'
 LECTEUR = 'alkoflix.select.json'
 
@@ -34,7 +36,7 @@ NOMS = {SKIN: 'Arctic Fuse 3', ALKOFLIX: 'alkoFlix', CATCHUP: 'Catch-up TV & Mor
         SONS: 'les sons Android TV', SAISIE: 'les suggestions du clavier',
         FLUX: 'la lecture des replays (InputStream Adaptive)', YOUTUBE: 'YouTube (bandes-annonces)',
         UPNEXT: "Up Next (l'épisode suivant)", VSTREAM: 'vStream', DNS: 'DNS Python (sites bloqués par le fournisseur)',
-        INTRO: "TheIntroDB (passer l'intro)",
+        INTRO: "TheIntroDB (passer l'intro)", QRCODE: 'le QR code (saisie depuis un téléphone)',
         'repository.jurialmunkey': "le dépôt d'Arctic Fuse 3", 'repository.alkoflix': "le dépôt d'alkoFlix",
         'catchuptvandmore.kodi.release': 'le dépôt de Catch-up TV', 'repository.vstream': 'le dépôt de vStream',
         'repository.tidb.repo': 'le dépôt de TheIntroDB'}
@@ -42,11 +44,13 @@ NOMS = {SKIN: 'Arctic Fuse 3', ALKOFLIX: 'alkoFlix', CATCHUP: 'Catch-up TV & Mor
 # en tant que dépendance d'une autre extension.
 DEPOTS = {SKIN: 'repository.jurialmunkey', ALKOFLIX: 'repository.alkoflix', CATCHUP: 'catchuptvandmore.kodi.release',
           VSTREAM: 'repository.vstream', INTRO: 'repository.tidb.repo'}
-# Le confort : si l'un d'eux ne s'installe pas, la formule continue quand même.
-FACULTATIFS = (LANGUE, SONS, SAISIE, FLUX, YOUTUBE, UPNEXT, INTRO, DNS, 'repository.tidb.repo')
+# Si l'un d'eux ne s'installe pas (dépôt indisponible…), l'installation continue sans lui et le dit à la fin ;
+# « Installer les extensions manquantes » le réessaie plus tard, sans toucher à l'interface.
+FACULTATIFS = (LANGUE, SONS, SAISIE, FLUX, YOUTUBE, UPNEXT, INTRO, DNS, VSTREAM, QRCODE, 'repository.tidb.repo',
+               'repository.vstream')
 
 PACKS_URL = 'https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/packs/'
-# Métadonnées signées : version, nom et empreinte du dernier pack de chaque formule (voir dp/mises_a_jour.py).
+# Métadonnées signées : version, nom et empreinte du dernier pack (voir dp/mises_a_jour.py).
 METADONNEES = 'derniere.json'
 # Clés publiques Ed25519 de l'éditeur : {identifiant: (rôle, clé hex)}. La principale signe les publications ; la
 # clé de secours, gardée ailleurs, signe aussi et peut seule révoquer la principale (voir v2/DISTRIBUTION.md).
@@ -58,7 +62,7 @@ CLES_PUBLIQUES = {
 }
 CLES_REVOQUEES = ()   # clés publiques (hex) révoquées : refusées même si une clé neuve reprend leur nom
 # Numéro des métadonnées publiées avec cette version du script : jamais moins, même sur un appareil neuf.
-NUMERO_MIN = 0
+NUMERO_MIN = 3
 # La 1.x (autre identifiant, autre dépôt) : la 2.0 ne s'installe pas à côté.
 ANCIENNE_VERSION = ('script.dark-prophet', 'repository.dark-prophet')
 # Limites d'un pack : les vrais font environ 12 Ko compressés, 45 Ko décompressés, 14 fichiers. Large marge,
@@ -88,7 +92,7 @@ FICHIER_FOND = os.path.join(NOS_DONNEES, 'fond')
 FONDS = ()
 ETAT_AVANT = os.path.join(NOS_DONNEES, 'etat_avant.json')
 PAQUETS = xbmcvfs.translatePath('special://home/addons/packages/')
-# Posé par le pack lui-même (même transaction que l'interface) : la formule réellement en place.
+# Posé par le pack lui-même (même transaction que l'interface) : l'interface réellement en place.
 MARQUEUR_PACK = os.path.join(ADDON_DATA, 'script.skinvariables', 'nodes', SKIN, 'dark-prophet2.json')
 # Place à garder libre en plus de ce qu'on écrit : Kodi doit pouvoir enregistrer ses propres fichiers.
 MARGE_PLACE = 5 * 1024 * 1024

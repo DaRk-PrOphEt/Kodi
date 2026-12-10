@@ -46,8 +46,8 @@ def installer_extension(addon_id):
     """Lance l'installation, confirme à la place de l'utilisateur et attend qu'elle aboutisse."""
     if kodi.installe(addon_id):
         return True
-    # Livrée avec Kodi mais éteinte (InputStream Adaptive sur certains appareils), ou éteinte par un passage
-    # de la Full à une autre formule : on l'allume.
+    # Livrée avec Kodi mais éteinte (InputStream Adaptive sur certains appareils), ou éteinte par la 2.0.0 (passage
+    # de la Full à une autre formule) : on l'allume.
     kodi.rpc('Addons.SetAddonEnabled', {'addonid': addon_id, 'enabled': True})
     if kodi.attendre('System.HasAddon(%s)' % addon_id, 2):
         return True
@@ -92,7 +92,8 @@ def installer_extension(addon_id):
 
 
 def installer_tout(addon_ids):
-    """Installe ce qui manque. Renvoie False (après l'avoir dit) au premier échec d'une extension obligatoire."""
+    """Installe ce qui manque (et rallume ce qui est éteint). Renvoie la liste des extensions facultatives restées
+    absentes (à dire à l'utilisateur), ou None, après l'avoir dit, au premier échec d'une extension obligatoire."""
     manquants = []
     for addon_id in addon_ids:
         if not kodi.installe(addon_id):
@@ -101,7 +102,8 @@ def installer_tout(addon_ids):
                 manquants.append(depot)
             manquants.append(addon_id)
     if not manquants:
-        return True
+        return []
+    absents = []
     # Arctic Fuse 3 demande des versions de ses dépendances plus récentes que celles du dépôt officiel de Kodi :
     # sans « Mettre à jour les extensions officielles depuis : Tous les dépôts », Kodi refuse de l'installer.
     kodi.rpc('Settings.SetSettingValue', {'setting': 'addons.updatemode', 'value': 1})
@@ -118,8 +120,9 @@ def installer_tout(addon_ids):
             if not installer_extension(addon_id) and not (rafraichir_depots() or installer_extension(addon_id)):
                 if addon_id in C.FACULTATIFS:
                     kodi.log('%s (facultatif) non installé après deux essais, on continue sans' % addon_id)
+                    absents.append(addon_id)
                     continue
-                kodi.log('%s (obligatoire) non installé : formule arrêtée' % addon_id)
+                kodi.log('%s (obligatoire) non installé : installation arrêtée' % addon_id)
                 if addon_id == C.SKIN:
                     kodi.dialog().ok(C.TITRE, "Arctic Fuse 3 n'a pas pu être installé.[CR]Son dépôt ne propose peut-être pas "
                                               "de version pour ce Kodi (testé avec Kodi 21.3 Omega), ou la connexion a coupé. "
@@ -127,46 +130,9 @@ def installer_tout(addon_ids):
                 else:
                     kodi.dialog().ok(C.TITRE, "%s n'a pas pu être installé.[CR]Vérifie la connexion puis relance "
                                               "(testé avec Kodi 21.3 Omega)." % C.NOMS[addon_id])
-                return False
+                return None
     finally:
         progression.close()
-    return True
+    # Un dépôt absent n'est pas cité : l'extension qu'il devait apporter l'est.
+    return [addon_id for addon_id in absents if addon_id in addon_ids]
 
-
-def utilisateurs(addon_id, sauf=()):
-    """Extensions activées (hors `sauf`) qui ont besoin de `addon_id`."""
-    toutes = (kodi.rpc('Addons.GetAddons', {'enabled': True, 'properties': ['dependencies']}) or {}).get('addons') or []
-    return sorted(a['addonid'] for a in toutes if a.get('addonid') not in sauf and addon_id != a.get('addonid')
-                  and any(dep.get('addonid') == addon_id and not dep.get('optional') for dep in a.get('dependencies') or []))
-
-
-def activer(addon_ids, actif):
-    """Allume ou éteint des extensions installées (passage d'une formule à l'autre). Kodi n'a pas de
-    désinstallation par JSON-RPC ; une extension éteinte ne lance plus de service ni de menu, ses données restent
-    (retour à la Full sans rien perdre). Une extension dont une autre extension activée a besoin n'est pas éteinte."""
-    gardees = set()
-    if not actif:
-        # Jusqu'à stabilité : une extension gardée allumée (utilisée ailleurs) garde à son tour ses dépendances.
-        while True:
-            eteintes = set(addon_ids) - gardees
-            nouvelles = {a for a in eteintes if utilisateurs(a, sauf=eteintes)}
-            if not nouvelles:
-                break
-            gardees |= nouvelles
-        for addon_id in sorted(gardees):
-            kodi.log('%s gardé activé : nécessaire à %s' % (addon_id, ', '.join(utilisateurs(addon_id, sauf=set(addon_ids) - gardees))))
-    for addon_id in addon_ids:
-        details = (kodi.rpc('Addons.GetAddonDetails', {'addonid': addon_id, 'properties': ['enabled']}) or {}).get('addon')
-        if not details or details.get('enabled') == actif or addon_id in gardees:
-            continue
-        kodi.rpc('Addons.SetAddonEnabled', {'addonid': addon_id, 'enabled': actif})
-        kodi.log('%s %s' % (addon_id, 'activé' if actif else 'désactivé (hors de la formule)'))
-
-
-def etat(addon_ids):
-    """{extension : activée ?} ; None si elle n'est pas installée."""
-    resultat = {}
-    for addon_id in addon_ids:
-        details = (kodi.rpc('Addons.GetAddonDetails', {'addonid': addon_id, 'properties': ['enabled']}) or {}).get('addon')
-        resultat[addon_id] = details.get('enabled') if details else None
-    return resultat

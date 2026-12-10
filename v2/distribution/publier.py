@@ -51,6 +51,12 @@ def lire_charge(fichier):
         return json.loads(base64.b64decode(json.loads(source.read())['charge']))
 
 
+def formule_du_manifeste(cle, version_pack):
+    """Formule écrite dans le manifeste d'un pack publié sous `cle`. Depuis la 2.0.1, l'interface unique est publiée
+    sous la clé « full » (un script 2.0.0 n'admet que allegee, standard et full) ; avant, la clé était la formule."""
+    return 'unique' if cle == 'full' and K.version(version_pack) >= (2, 0, 1) else cle
+
+
 def entree_pack(chemin, formule):
     with open(chemin, 'rb') as source:
         octets = source.read()
@@ -87,8 +93,14 @@ def preparer(numero=None, emis=None, jours=365, revoquer=()):
     bloques = json.load(open(BLOQUES, encoding='utf-8')) if os.path.isfile(BLOQUES) else []
     contenu = {'type': 'dark-prophet2/derniere', 'numero': numero, 'emis': emis, 'expire': expire,
                'script': {'version': K.fiche(K.SCRIPT).get('version')},
-               'packs': {f: entree_pack(os.path.join(K.PACKS, generer.nom_pack(f)), f) for f in definition.FORMULES},
+               'packs': {definition.CLES_PUBLIEES[f]: entree_pack(os.path.join(K.PACKS, generer.nom_pack(f)), f)
+                         for f in definition.FORMULES},
                'fonds': fonds_publies(), 'bloques': bloques, 'cles_revoquees': sorted(revoquer)}
+    for cle, pack in sorted((avant.get('packs') or {}).items()):
+        # Clés qui ne sont plus fabriquées (allegee et standard 2.0.0) : recopiées telles quelles, pour les appareils
+        # encore en 2.0.0 (Kodi met le script à jour de lui-même, mais pas toujours tout de suite). À garder au moins
+        # jusqu'au renouvellement de décembre 2027 ; les archives sont contrôlées plus bas (verifier_contenu).
+        contenu['packs'].setdefault(cle, pack)
     for nom, fond in (avant.get('fonds') or {}).items():
         if nom in contenu['fonds'] and contenu['fonds'][nom] != fond:
             # Un appareil peut lire l'ancien derniere.json et le nouveau fichier (caches) : jamais deux images sous un nom.
@@ -155,7 +167,8 @@ def verifier_contenu(contenu, m, avec_archives=True, lire=None):
         octets = (lire or (lambda nom: open(os.path.join(K.PACKS, nom), 'rb').read()))(pack['fichier'])
         if len(octets) != pack['taille'] or hashlib.sha256(octets).hexdigest() != pack['sha256']:
             raise K.Erreur('%s : archive différente de celle annoncée' % pack['fichier'])
-        raison = m.archives.verifier_pack(zipfile.ZipFile(io.BytesIO(octets)), formule, contenu['script']['version'], pack['version'])
+        raison = m.archives.verifier_pack(zipfile.ZipFile(io.BytesIO(octets)), formule_du_manifeste(formule, pack['version']),
+                                          contenu['script']['version'], pack['version'])
         if raison:
             raise K.Erreur('%s refusé par le script : %s' % (pack['fichier'], raison))
     for nom, fond in (contenu.get('fonds') or {}).items() if avec_archives else ():

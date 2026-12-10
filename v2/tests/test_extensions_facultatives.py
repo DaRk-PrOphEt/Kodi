@@ -29,8 +29,13 @@ class FauxKodi:
         self.lisible, self.question_apres, self.silencieuse_apres = lisible, question_apres, silencieuse_apres
         self.horloge, self.question, self.erreur, self.journal, self.messages = 0.0, None, False, [], []
         self.evenements, self.lectures_catalogue = [], 0
+        self.eteintes = set()   # installées mais désactivées (System.HasAddon faux)
+        self.commandes = []
 
     def rpc(self, methode, params=None):
+        if methode == 'Addons.SetAddonEnabled' and params['addonid'] in self.eteintes and params['enabled']:
+            self.eteintes.discard(params['addonid'])
+            self.installees.add(params['addonid'])
         if methode == 'Addons.GetAddons':
             self.lectures_catalogue += 1
             if not self.lisible:
@@ -48,6 +53,7 @@ class FauxKodi:
         return False
 
     def commande(self, texte):
+        self.commandes.append(texte)
         if texte.startswith('InstallAddon('):
             addon_id = texte[13:-1]
             if self.silencieuse_apres is not None:
@@ -101,16 +107,33 @@ class CatalogueIncomplet(unittest.TestCase):
 
     def test_facultatif_absent_ne_bloque_pas(self):
         k = self.kodi(catalogue={ALKOFLIX, UPNEXT}, installees={SKIN, 'repository.alkoflix'})
-        self.assertTrue(d.installer_tout((ALKOFLIX, FACULTATIF, UPNEXT)))
+        self.assertEqual(d.installer_tout((ALKOFLIX, FACULTATIF, UPNEXT)), [FACULTATIF])   # cité à l'utilisateur
         self.assertEqual(k.installees, {SKIN, 'repository.alkoflix', ALKOFLIX, UPNEXT})
         self.assertLess(k.horloge, 120, 'attente de %d s' % k.horloge)
         self.assertEqual(k.messages, [])
         self.assertTrue(any('absent des catalogues' in l and FACULTATIF in l for l in k.journal))
         self.assertTrue(any('facultatif' in l and FACULTATIF in l for l in k.journal))
 
+    def test_vstream_indisponible_ne_bloque_pas_et_est_cite(self):
+        """Dépôt de vStream injoignable : ni lui ni vStream ne s'installent ; l'installation continue et seul vStream
+        est cité (pas son dépôt)."""
+        k = self.kodi(catalogue={ALKOFLIX}, installees={SKIN, 'repository.alkoflix'})
+        self.assertEqual(d.installer_tout((ALKOFLIX, d.VSTREAM, d.DNS)), [d.VSTREAM, d.DNS])
+        self.assertIn(ALKOFLIX, k.installees)
+        self.assertEqual(k.messages, [])
+        self.assertLess(k.horloge, 200, 'attente de %d s' % k.horloge)
+
+    def test_extension_eteinte_rallumee_sans_reinstallation(self):
+        """Composant de la Full éteint par la 2.0.0 (passage à la Standard) : rallumé, rien n'est téléchargé."""
+        k = self.kodi(catalogue=set(), installees={SKIN})
+        k.eteintes = {d.VSTREAM, d.INTRO}
+        self.assertEqual(d.installer_tout((d.VSTREAM, d.INTRO)), [])
+        self.assertTrue({d.VSTREAM, d.INTRO} <= k.installees)
+        self.assertFalse(any(c.startswith('InstallAddon(') for c in k.commandes))
+
     def test_obligatoire_absent_echoue_et_le_dit(self):
         k = self.kodi(catalogue={FACULTATIF}, installees={'repository.alkoflix'})
-        self.assertFalse(d.installer_tout((ALKOFLIX, FACULTATIF)))
+        self.assertIsNone(d.installer_tout((ALKOFLIX, FACULTATIF)))
         self.assertLess(k.horloge, 400)   # deux essais avec 2 min laissées au catalogue, au lieu de 10 min
         self.assertIn('alkoFlix', k.messages[-1])
         self.assertTrue(any('obligatoire' in l and ALKOFLIX in l for l in k.journal))
@@ -118,7 +141,7 @@ class CatalogueIncomplet(unittest.TestCase):
 
     def test_echec_annonce_par_kodi_reste_un_echec(self):
         k = self.kodi(catalogue={ALKOFLIX}, installees={'repository.alkoflix'}, echecs={ALKOFLIX})
-        self.assertFalse(d.installer_tout((ALKOFLIX,)))
+        self.assertIsNone(d.installer_tout((ALKOFLIX,)))
         self.assertTrue(any('échec annoncé' in l for l in k.journal))
         self.assertEqual(len(k.messages), 1)
 
@@ -137,7 +160,7 @@ class CatalogueIncomplet(unittest.TestCase):
     def test_installation_silencieuse_obligatoire_pas_abandonnee(self):
         # Aucune question, l'extension (au catalogue) arrive au bout de 3 minutes.
         k = self.kodi(catalogue={ALKOFLIX}, installees={'repository.alkoflix'}, silencieuse_apres=180)
-        self.assertTrue(d.installer_tout((ALKOFLIX,)))
+        self.assertEqual(d.installer_tout((ALKOFLIX,)), [])
         self.assertIn(ALKOFLIX, k.installees)
         self.assertGreaterEqual(k.horloge, 180)
         self.assertEqual(k.messages, [])
@@ -154,19 +177,19 @@ class CatalogueIncomplet(unittest.TestCase):
         # Dépôt tout juste installé : son catalogue n'arrive qu'au bout de 60 s.
         k = self.kodi(catalogue=set(), installees={'repository.jurialmunkey'})
         k.evenements.append((60, lambda: k.catalogue.add(SKIN)))
-        self.assertTrue(d.installer_tout((SKIN,)))
+        self.assertEqual(d.installer_tout((SKIN,)), [])
         self.assertIn(SKIN, k.installees)
         self.assertEqual(k.messages, [])
 
     def test_obligatoire_absent_attend_deux_minutes_par_essai(self):
         k = self.kodi(catalogue=set(), installees={'repository.alkoflix'})
-        self.assertFalse(d.installer_tout((ALKOFLIX,)))
+        self.assertIsNone(d.installer_tout((ALKOFLIX,)))
         self.assertGreaterEqual(k.horloge, 2 * d.ATTENTE_CATALOGUE_OBLIGATOIRE)
         self.assertLess(k.horloge, 400)
 
     def test_facultatif_absent_moins_de_90_s(self):
         k = self.kodi(catalogue={UPNEXT})
-        self.assertTrue(d.installer_tout((FACULTATIF,)))
+        self.assertEqual(d.installer_tout((FACULTATIF,)), [FACULTATIF])
         self.assertLess(k.horloge, 90, 'attente de %d s' % k.horloge)
 
     def test_question_etrangere_tardive_refusee(self):

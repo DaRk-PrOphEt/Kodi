@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-# Point d'entrée de l'assistant (menu), de la recherche (RunScript(script.dark-prophet2,recherche,<genre>,<sections>))
+# Point d'entrée de l'assistant (menu), de la recherche (RunScript(script.dark-prophet2,recherche,<genre>,<sections>)),
+# de vStream (RunScript(script.dark-prophet2,vstream[,chercher]))
 # et de la vérification des mises à jour : hebdomadaire (RunScript(script.dark-prophet2,maj_auto,<reports>)) ou lancée
 # par l'assistant qui s'ouvre (maj_ouverture).
 import os
@@ -11,6 +12,9 @@ if __name__ == '__main__':
     if sys.argv[1:2] == ['recherche']:
         from dp import recherche
         recherche.rechercher(*sys.argv[2:4])
+    elif sys.argv[1:2] == ['vstream']:
+        from dp import recherche
+        recherche.vstream(*sys.argv[2:3])
     elif sys.argv[1:2] == ['maj_ouverture']:
         # Lancé par l'assistant qui s'ouvre, en parallèle : le menu n'attend pas le réseau.
         from dp import formules, installation, mises_a_jour

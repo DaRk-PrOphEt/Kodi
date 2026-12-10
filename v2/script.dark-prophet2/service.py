@@ -2,7 +2,8 @@
 # Service lancé par Kodi au démarrage : termine une mise en place interrompue (quand c'est sans risque), retire
 # les archives d'installation anciennes, programme (au plus une fois par semaine, sans réseau à ce moment) la
 # vérification des mises à jour de l'interface, puis rafraîchit les rangées de reprise et de favoris quand leur contenu
-# change (formules avec rangées dynamiques seulement). N'importe ni l'interface graphique ni l'installation.
+# change (Standard et Full de la 2.0.0 seulement, tant qu'elles ne sont pas passées à la version unique). N'importe
+# ni l'interface graphique ni l'installation.
 import os
 import sys
 

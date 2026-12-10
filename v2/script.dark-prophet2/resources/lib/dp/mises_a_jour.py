@@ -26,11 +26,14 @@ from urllib.error import HTTPError, URLError
 
 from dp import archives
 from dp import constantes as C
+from dp import formules
 from dp import kodi
 from dp import signature
 from dp import verification as V
 
 CONFIANCE = os.path.join(C.NOS_DONNEES, 'confiance.json')
+# Clés de pack admises dans les métadonnées signées : celles de la 2.0.0 (qui rejette toute autre clé). La 2.0.1 publie
+# l'interface unique sous la clé « full » (formules.CLE_PUBLIEE) et garde les entrées 2.0.0 pour les scripts 2.0.0.
 FORMULES = ('allegee', 'standard', 'full')
 VERSION = re.compile(r'^\d{1,4}\.\d{1,4}\.\d{1,4}$')
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
@@ -137,6 +140,10 @@ def accepter(fichier, cles=None, aujourdhui=None):
     valider(contenu)
     empreinte = hashlib.sha256(charge).hexdigest()
     plancher = max(etat['numero'], C.NUMERO_MIN)
+    if etat['numero'] <= contenu['numero'] < C.NUMERO_MIN:
+        # Publication d'avant ce script, encore servie par un cache de GitHub (quelques minutes après une publication).
+        raise Refus("Les informations de mise à jour ne sont pas encore à jour sur le serveur. Réessaie dans quelques "
+                    "minutes.")
     if contenu['numero'] < plancher:
         raise Refus('Mise à jour refusée : publication plus ancienne que celle déjà acceptée (%d < %d).'
                     % (contenu['numero'], plancher))
@@ -215,11 +222,12 @@ def message_script(version_pack, script_min, version_script):
             "Mettre à jour. Relance ensuite DaRk-PrOphEt pour l'interface." % (version_pack, script_min, version_script))
 
 
-def choisir_pack(contenu, formule, version_script):
-    """Entrée du pack de `formule` ; lève Refus s'il demande un script plus récent ou si une dépendance est bloquée."""
-    pack = contenu['packs'].get(formule)
+def choisir_pack(contenu, version_script):
+    """Entrée du pack de l'interface unique ; lève Refus s'il demande un script plus récent ou si une dépendance est
+    bloquée."""
+    pack = contenu['packs'].get(formules.CLE_PUBLIEE)
     if pack is None:
-        raise Refus("Aucune interface n'est publiée pour cette formule.")
+        raise Refus("Aucune interface n'est publiée.")
     if script_trop_ancien(pack['script_min'], version_script):
         raise Refus(message_script(pack['version'], pack['script_min'], version_script))
     probleme = bloquees(contenu)
@@ -248,14 +256,14 @@ def telecharger_pack(pack):
         raise Refus("L'interface téléchargée est illisible.")
 
 
-def obtenir_pack(formule, version_script):
-    """Métadonnées signées puis pack vérifié : (archive, entrée du pack, contenu signé). Lève Refus ; rien n'est
-    écrit ailleurs que dans confiance.json (numéro accepté)."""
+def obtenir_pack(version_script):
+    """Métadonnées signées puis pack de l'interface unique vérifié : (archive, entrée du pack, contenu signé). Lève
+    Refus ; rien n'est écrit ailleurs que dans confiance.json (numéro accepté)."""
     contenu = telecharger_metadonnees()
-    pack = choisir_pack(contenu, formule, version_script)
+    pack = choisir_pack(contenu, version_script)
     archive = telecharger_pack(pack)
     try:
-        raison = archives.verifier_pack(archive, formule, version_script, pack['version'])
+        raison = archives.verifier_pack(archive, formules.UNIQUE.cle, version_script, pack['version'])
     except zipfile.BadZipFile as erreur:
         raison = str(erreur)
     if raison:
@@ -279,12 +287,14 @@ def fond_publie(fichier):
 
 
 def disponible(formule):
-    """Sans réseau : version d'interface plus récente que celle en place, d'après les dernières métadonnées
-    acceptées. (version, script_min) ou None."""
+    """Sans réseau : version de l'interface unique plus récente que celle en place (pour une formule de la 2.0.0 :
+    le passage à la version unique), d'après les dernières métadonnées acceptées, si elles sont au moins celles
+    publiées avec ce script. (version, script_min) ou None."""
     contenu = lire_confiance().get('contenu')
-    if not isinstance(contenu, dict) or formule is None:
+    if not isinstance(contenu, dict) or formule is None or not isinstance(contenu.get('numero'), int) \
+            or contenu['numero'] < C.NUMERO_MIN:
         return None
-    pack = (contenu.get('packs') or {}).get(formule.cle)
+    pack = (contenu.get('packs') or {}).get(formules.CLE_PUBLIEE)
     if not isinstance(pack, dict) or version(pack.get('version')) is None:
         return None
     installee = version_installee()
@@ -360,11 +370,15 @@ def verifier_en_arriere_plan(reports, version_script, formule, ouverture=False):
         return
     nouvelle, script_min = trouvee
     attente = (archives.version(version_script) or ()) < version(script_min)
-    cle = '%s-%s-%s' % (formule.cle, nouvelle, 'attente' if attente else 'prete')
+    migration = formules.a_migrer(formule)
+    cle = '%s-%s-%s' % ('migration' if migration else formule.cle, nouvelle, 'attente' if attente else 'prete')
     if etat.get('prevenu') == cle:
         return
     if attente:
         message = "Nouvelle interface %s : Kodi doit d'abord mettre DaRk-PrOphEt à jour" % nouvelle
+    elif migration:
+        # Une seule fois : ensuite, l'entrée « Passer à la version unique » de l'assistant reste là.
+        message = "Version unique %s disponible : ouvre DaRk-PrOphEt pour y passer quand tu veux" % nouvelle
     else:
         message = "Nouvelle interface %s disponible : ouvre DaRk-PrOphEt pour l'installer" % nouvelle
     import xbmcgui

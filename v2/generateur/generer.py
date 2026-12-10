@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Générateur des packs d'interface de la 2.0 (Allégée, Standard, Full) à partir de definition.py et du socle.
+"""Générateur du pack de l'interface unique (2.0.1 et suivantes) à partir de definition.py et du socle.
 
-    python3 v2/generateur/generer.py            fabrique v2/packs/af3-<formule>-<VERSION_PACK>.zip (les trois)
-    python3 v2/generateur/generer.py --verifier  refabrique en mémoire et compare aux packs présents (identiques ?)
+    python3 v2/generateur/generer.py            fabrique v2/packs/af3-full-<VERSION_PACK>.zip (clé publiée « full »)
+    python3 v2/generateur/generer.py --verifier  refabrique en mémoire et compare au pack présent (identique ?)
+
+Les packs 2.0.0 (allegee, standard, full) ne sont plus fabriqués : publiés, ils restent tels quels.
 
 Déterministe : à définition et socle identiques, octets identiques (ordre trié, dates figées, JSON stable).
 Chaque pack est contrôlé avant d'être écrit (controler) ; une erreur arrête tout, aucun pack partiel n'est écrit.
@@ -24,9 +26,9 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
 import definition as D  # noqa: E402
 
-VERSION_PACK = '2.0.0'
-SCRIPT_MIN = '2.0.0'
-HABILLAGE = {'skin.arctic.fuse.3': '3.6.3', 'script.skinvariables': '2.3.15'}   # versions avec lesquelles les packs sont testés (banc, lot 5 : 3.6.2 et 3.6.3)
+VERSION_PACK = '2.0.1'
+SCRIPT_MIN = '2.0.1'
+HABILLAGE = {'skin.arctic.fuse.3': '3.7.2', 'script.skinvariables': '2.3.19'}   # versions avec lesquelles le pack est testé (banc, 2.0.1)
 SORTIE = os.path.join(os.path.dirname(ICI), 'packs')
 NOEUDS = 'addon_data/script.skinvariables/nodes/%s/' % D.SKIN
 REGLAGES = 'addon_data/%s/settings.xml' % D.SKIN
@@ -37,7 +39,8 @@ DATE = (2020, 1, 1, 0, 0, 0)
 INTERDITS = ('api_key', 'alkodicons.coal', 'script.dark-prophet,', 'script.dark-prophet)', 'LoadProfile', 'rmcbfmplay',
              '/storage/', '/home/', 'C:\\', 'password', 'token', 'mdp', '@')
 MEDIAS_SCRIPT = 'special://home/addons/script.dark-prophet2/resources/media/'
-EXTENSIONS_FULL = ('plugin.video.vstream', 'plugin.video.tidb', 'script.module.dnspython')
+# Extensions facultatives : jamais appelées directement depuis l'interface (elles peuvent manquer), toujours par le script.
+FACULTATIVES = ('plugin.video.vstream', 'plugin.video.tidb', 'script.module.dnspython')
 
 
 class PackInvalide(Exception):
@@ -67,14 +70,14 @@ def rubriques():
     for numero, (fenetre, label, icone, chemin) in enumerate(D.RUBRIQUES):
         hubs.append({'label': label, 'icon': D.icone_skin(icone), 'path': chemin, 'target': 'videos', 'window': fenetre,
                      'slot': fenetre[2:], 'disabled': '', 'guid': 'guid-dphub' + fenetre})
-    # Live TV / PVR d'Arctic Fuse 3 : présent mais masqué (aucun PVR dans les formules).
+    # Live TV / PVR d'Arctic Fuse 3 : présent mais masqué (aucun PVR installé).
     hubs.insert(5, {'label': '$LOCALIZE[31085] / PVR', 'icon': D.icone_skin('livetv'), 'path': '', 'target': '', 'window': '1107',
                     'slot': '07', 'disabled': 'True', 'guid': 'guid-5ecb16a4'})
     return hubs
 
 
 def fichiers(formule):
-    """{chemin dans le pack : octets} de la formule, manifeste non compris."""
+    """{chemin dans le pack : octets} de l'interface, manifeste non compris."""
     sortie = {REGLAGES: reglages(formule)}
     with open(os.path.join(ICI, 'socle', 'viewtypes.json'), 'rb') as source:
         sortie[VUES] = source.read()
@@ -94,14 +97,14 @@ def fichiers(formule):
             noeud(menu + 'tuilessubmenu', entrees)
     for page, r in sorted(rangees.items()):
         noeud(page + 'widgets', r)
-    # Marqueur : posé par la même transaction que l'interface, il dit au script quelle formule est réellement en place.
+    # Marqueur : posé par la même transaction que l'interface, il dit au script quelle interface est réellement en place.
     sortie[MARQUEUR] = json_stable({'formule': formule, 'version_pack': VERSION_PACK})
     return sortie
 
 
 def controler(formule, contenu):
     """Lève PackInvalide au premier défaut. Règles : racines, interdits, JSON/XML lisibles, renvois vers des menus
-    existants, icônes connues ; Allégée sans aucune rangée dynamique ni Spotlight ; composants Full seulement en Full."""
+    existants, icônes connues ; aucune rangée dynamique ni Spotlight ; aucun appel direct à une extension facultative."""
     for chemin, octets in contenu.items():
         if not (chemin == REGLAGES or chemin == VUES or (chemin.startswith(NOEUDS) and chemin.endswith('.json'))):
             raise PackInvalide('%s : fichier non autorisé' % chemin)
@@ -113,10 +116,9 @@ def controler(formule, contenu):
         for interdit in INTERDITS:
             if interdit in relatif:
                 raise PackInvalide('%s : contient %r' % (chemin, interdit))
-        if formule != 'full':
-            for extension in EXTENSIONS_FULL:
-                if extension in texte:
-                    raise PackInvalide('%s : %s hors de la Full' % (chemin, extension))
+        for extension in FACULTATIVES:
+            if extension in texte:
+                raise PackInvalide('%s : %s appelé directement (extension facultative)' % (chemin, extension))
         if chemin.endswith('.json'):
             json.loads(texte)
         else:
@@ -137,13 +139,12 @@ def controler(formule, contenu):
             renvoi = re.search(r'get_shortcuts_node&menu=([\w]+)&', e.get('path', ''))
             if renvoi and renvoi.group(1) not in menus:
                 raise PackInvalide('%s : menu %s absent' % (chemin, renvoi.group(1)))
-            if formule == 'allegee' and chemin.endswith('widgets.json') and 'searchwidgets' not in chemin:
+            if chemin.endswith('widgets.json') and 'searchwidgets' not in chemin:
                 if not e.get('path', '').startswith('plugin://script.skinvariables/?info=get_shortcuts_node'):
-                    raise PackInvalide('%s : rangée dynamique dans l\'Allégée (%s)' % (chemin, e.get('label')))
-    if formule == 'allegee':
-        valeurs = {s.get('id').lower(): (s.text or '') for s in ElementTree.fromstring(contenu[REGLAGES]).iter('setting')}
-        if valeurs.get('homeswitcher.home.spotlight.path') != 'noop' or valeurs.get('homeswitcher.home.spotlight.target'):
-            raise PackInvalide('Spotlight dans l\'Allégée')
+                    raise PackInvalide('%s : rangée dynamique (%s)' % (chemin, e.get('label')))
+    valeurs = {s.get('id').lower(): (s.text or '') for s in ElementTree.fromstring(contenu[REGLAGES]).iter('setting')}
+    if valeurs.get('homeswitcher.home.spotlight.path') != 'noop' or valeurs.get('homeswitcher.home.spotlight.target'):
+        raise PackInvalide('Spotlight à l\'accueil')
 
 
 def fabriquer(formule):
@@ -172,7 +173,8 @@ def controler_socle():
 
 
 def nom_pack(formule, version=VERSION_PACK):
-    return 'af3-%s-%s.zip' % (formule, version)
+    """Nom publié : celui qu'un script 2.0.0 attend pour la clé (af3-<clé>-<version>.zip)."""
+    return 'af3-%s-%s.zip' % (D.CLES_PUBLIEES.get(formule, formule), version)
 
 
 def principal(arguments):

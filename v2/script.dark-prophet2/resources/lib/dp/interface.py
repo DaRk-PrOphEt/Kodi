@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Fond d'écran de l'interface (une image fixe : aucun effet sur la fluidité). Le choix est retenu pour les
-mises à jour. Le reste de l'interface (menus, rubriques, menu Options) vient des packs de chaque formule."""
+mises à jour. Le reste de l'interface (menus, rubriques, menu Options) vient du pack de l'interface."""
 import hashlib
 import os
 import re

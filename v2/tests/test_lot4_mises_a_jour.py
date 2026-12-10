@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(SOURCE), 'generateur'))
 import generer as G   # noqa: E402
 
 JOUR = M.date('2026-12-02')
+PACKS = os.path.join(os.path.dirname(SOURCE), 'packs')
 
 
 class Faux(BaseHTTPRequestHandler):
@@ -54,7 +55,10 @@ class Base(unittest.TestCase):
     def setUpClass(cls):
         cls.serveur = HTTPServer(('127.0.0.1', 0), Faux)
         threading.Thread(target=cls.serveur.serve_forever, daemon=True).start()
-        cls.packs = {f: G.fabriquer(f) for f in ('allegee', 'standard', 'full')}
+        # Ce que la 2.0.1 publie : l'interface unique sous la clé « full », les packs 2.0.0 gardés pour les scripts 2.0.0.
+        cls.packs = {f: open(os.path.join(PACKS, 'af3-%s-2.0.0.zip' % f), 'rb').read() for f in ('allegee', 'standard')}
+        cls.packs['full'] = G.fabriquer('unique')
+        cls.full_200 = open(os.path.join(PACKS, 'af3-full-2.0.0.zip'), 'rb').read()
 
     @classmethod
     def tearDownClass(cls):
@@ -67,6 +71,7 @@ class Base(unittest.TestCase):
                       'aujourd_hui': M.aujourd_hui, 'installe': d.installe, 'rpc': d.rpc}
         C.PACKS_URL = 'http://127.0.0.1:%d/' % self.serveur.server_address[1]
         C.CLES_PUBLIQUES = T.CLES
+        C.NUMERO_MIN = 0   # mécanismes testés à partir du n° 1 ; le plancher de la 2.0.1 l'est à part
         dossier = tempfile.mkdtemp(dir=SANDBOX)
         M.CONFIANCE, V.VERIFICATION = os.path.join(dossier, 'confiance.json'), os.path.join(dossier, 'verification.json')
         C.MARQUEUR_PACK = os.path.join(dossier, 'marqueur.json')
@@ -84,9 +89,11 @@ class Base(unittest.TestCase):
     def publier(self, numero=1, packs=None, noms=('test-principale',), **valeurs):
         """Publie sur le faux GitHub : packs (formule -> octets) et métadonnées signées."""
         packs = self.packs if packs is None else packs
+        valeurs.setdefault('script', {'version': '2.0.1'})
         entrees = {}
         for formule, octets in packs.items():
-            e = entree(formule, octets, **valeurs.pop('version_' + formule, {}))
+            defaut = {'version': '2.0.1', 'script_min': '2.0.1'} if formule == 'full' else {}
+            e = entree(formule, octets, **dict(defaut, **valeurs.pop('version_' + formule, {})))
             Faux.reponses['/' + e['fichier']] = octets
             entrees[formule] = e
         fichier = T.signer(T.charge(numero=numero, packs=entrees, **valeurs), noms)
@@ -120,6 +127,16 @@ class Metadonnees(Base):
             M.accepter(self.publier(numero=5, emis='2026-11-30'))
         self.assertIn('contenu différent', str(e.exception))
 
+    def test_publication_d_avant_le_script_encore_en_cache(self):
+        """Script 2.0.1 (NUMERO_MIN 3) arrivé avant le derniere.json n° 3 (cache de GitHub) : refus explicite, rien
+        de retenu ; le n° 3 est accepté dès qu'il est servi."""
+        C.NUMERO_MIN = 3
+        with self.assertRaises(M.Refus) as e:
+            M.accepter(self.publier(numero=2))
+        self.assertIn('pas encore à jour', str(e.exception))
+        self.assertEqual(M.lire_confiance()['numero'], 0)
+        self.assertEqual(M.accepter(self.publier(numero=3))['numero'], 3)
+
     def test_numero_minimal_du_script_meme_sur_appareil_neuf(self):
         C.NUMERO_MIN = 10
         with self.assertRaises(M.Refus):
@@ -136,7 +153,7 @@ class Metadonnees(Base):
 
     def test_pack_demandant_un_script_non_publie_refuse(self):
         with self.assertRaises(M.Refus) as e:
-            M.accepter(self.publier(version_standard={'script_min': '9.0.0'}))
+            M.accepter(self.publier(version_full={'script_min': '9.0.0'}))
         self.assertIn("pas publié", str(e.exception))
         self.assertEqual(M.lire_confiance()['numero'], 0)
 
@@ -244,48 +261,49 @@ class Metadonnees(Base):
 class Pack(Base):
     def test_parcours_complet(self):
         self.publier(numero=2)
-        archive, pack, contenu = M.obtenir_pack('allegee', '2.0.0')
-        self.assertEqual(pack['fichier'], 'af3-allegee-2.0.0.zip')
-        self.assertIsNone(d.verifier_pack(archive, 'allegee', '2.0.0', '2.0.0'))
-        self.assertEqual(Faux.demandes, ['/derniere.json', '/af3-allegee-2.0.0.zip'])
+        archive, pack, contenu = M.obtenir_pack('2.0.1')
+        self.assertEqual(pack['fichier'], 'af3-full-2.0.1.zip')
+        self.assertIsNone(d.verifier_pack(archive, 'unique', '2.0.1', '2.0.1'))
+        self.assertEqual(Faux.demandes, ['/derniere.json', '/af3-full-2.0.1.zip'])
 
     def test_archive_modifiee_refusee(self):
         self.publier()
-        Faux.reponses['/af3-standard-2.0.0.zip'] = self.packs['full']
+        Faux.reponses['/af3-full-2.0.1.zip'] = self.packs['standard']
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('standard', '2.0.0')
+            M.obtenir_pack('2.0.1')
         self.assertIn('ne correspond pas', str(e.exception))
 
     def test_archive_incomplete_refusee(self):
         self.publier()
-        Faux.reponses['/af3-standard-2.0.0.zip'] = self.packs['standard'][:-100]
+        Faux.reponses['/af3-full-2.0.1.zip'] = self.packs['full'][:-100]
         with self.assertRaises(M.Refus):
-            M.obtenir_pack('standard', '2.0.0')
+            M.obtenir_pack('2.0.1')
 
     def test_archive_absente(self):
         self.publier()
-        del Faux.reponses['/af3-standard-2.0.0.zip']
+        del Faux.reponses['/af3-full-2.0.1.zip']
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('standard', '2.0.0')
+            M.obtenir_pack('2.0.1')
         self.assertIn('404', str(e.exception))
 
-    def test_pack_signe_mais_d_une_autre_formule(self):
-        """Signé et à la bonne empreinte, mais le manifeste interne dit Full : refusé pour la Standard."""
-        self.publier(packs={'standard': self.packs['full']})
+    def test_pack_full_2_0_0_signe_refuse_par_la_2_0_1(self):
+        """Signé et à la bonne empreinte, mais le manifeste interne dit Full (2.0.0) : jamais posé comme interface
+        unique (anciennes métadonnées, ou publication fautive)."""
+        self.publier(packs={'full': self.full_200}, version_full={'version': '2.0.0', 'script_min': '2.0.0'})
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('standard', '2.0.0')
+            M.obtenir_pack('2.0.1')
         self.assertIn('autre formule', str(e.exception))
 
     def test_pack_signe_mais_version_differente_du_manifeste(self):
-        self.publier(packs={'standard': self.packs['standard']}, version_standard={'version': '2.0.1'})
+        self.publier(version_full={'version': '2.0.2'})
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('standard', '2.0.0')
+            M.obtenir_pack('2.0.1')
         self.assertIn('version du pack', str(e.exception))
 
     def test_pack_demandant_un_script_plus_recent(self):
-        self.publier(version_standard={'script_min': '2.0.1'}, script={'version': '2.0.1'})
+        self.publier(version_full={'script_min': '2.0.2'}, script={'version': '2.0.2'})
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('standard', '2.0.0')
+            M.obtenir_pack('2.0.1')
         self.assertIn("d'abord la mise à jour de DaRk-PrOphEt", str(e.exception))
         self.assertEqual(Faux.demandes, ['/derniere.json'])   # le pack n'est même pas téléchargé
 
@@ -294,57 +312,69 @@ class Pack(Base):
         d.rpc = lambda m, p=None: {'addon': {'version': '3.6.2'}}
         self.publier(bloques=[{'id': C.SKIN, 'versions': ['3.6.2'], 'jusqu_au': '2026-12-20', 'raison': 'menus vides'}])
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('standard', '2.0.0')
+            M.obtenir_pack('2.0.1')
         self.assertIn('Arctic Fuse 3 3.6.2 pose problème', str(e.exception))
         M.aujourd_hui = lambda: M.date('2026-12-21')
-        self.assertIsNotNone(M.obtenir_pack('standard', '2.0.0'))
+        self.assertIsNotNone(M.obtenir_pack('2.0.1'))
 
     def test_blocage_jamais_plus_de_120_jours(self):
         d.installe = lambda a: a == C.SKIN
         d.rpc = lambda m, p=None: {'addon': {'version': '3.6.2'}}
         self.publier(bloques=[{'id': C.SKIN, 'versions': ['3.6.2'], 'jusqu_au': '2027-11-30'}])
         M.aujourd_hui = lambda: M.date('2027-04-01')   # émis le 01/12/2026 + 121 jours
-        self.assertIsNotNone(M.obtenir_pack('standard', '2.0.0'))
+        self.assertIsNotNone(M.obtenir_pack('2.0.1'))
 
     def test_reseau_coupe(self):
         C.PACKS_URL = 'http://127.0.0.1:9/'   # port fermé
         with self.assertRaises(M.Refus) as e:
-            M.obtenir_pack('standard', '2.0.0')
+            M.obtenir_pack('2.0.1')
         self.assertIn('Vérifie la connexion', str(e.exception))
 
 
 class Disponible(Base):
-    def marqueur(self, version):
+    def marqueur(self, version, formule='unique'):
         with open(C.MARQUEUR_PACK, 'w') as sortie:
-            json.dump({'formule': 'standard', 'version_pack': version}, sortie)
+            json.dump({'formule': formule, 'version_pack': version}, sortie)
 
     def test_nouvelle_version_signalee_sans_reseau(self):
-        M.accepter(self.publier(version_standard={'version': '2.0.1'}, packs={'standard': self.packs['standard']}))
-        self.marqueur('2.0.0')
-        Faux.demandes[:] = []
-        self.assertEqual(M.disponible(d.FORMULES['standard']), ('2.0.1', '2.0.0'))
-        self.assertEqual(Faux.demandes, [])
+        M.accepter(self.publier(version_full={'version': '2.0.2'}))
         self.marqueur('2.0.1')
-        self.assertIsNone(M.disponible(d.FORMULES['standard']))
-        self.assertIsNone(M.disponible(d.FORMULES['allegee']))   # rien publié pour elle ici
+        Faux.demandes[:] = []
+        self.assertEqual(M.disponible(d.UNIQUE), ('2.0.2', '2.0.1'))
+        self.assertEqual(Faux.demandes, [])
+        self.marqueur('2.0.2')
+        self.assertIsNone(M.disponible(d.UNIQUE))
         self.assertIsNone(M.disponible(None))
+
+    def test_passage_a_la_version_unique_signale_aux_trois_formules(self):
+        M.accepter(self.publier())
+        for ancienne in ('allegee', 'standard', 'full'):
+            self.marqueur('2.0.0', ancienne)
+            self.assertEqual(M.disponible(d.FORMULES[ancienne]), ('2.0.1', '2.0.1'), ancienne)
+
+    def test_metadonnees_d_avant_le_plancher_ignorees(self):
+        """Confiance gardée par la 2.0.0 (n° 2) : rien n'est proposé d'après elle par la 2.0.1 (NUMERO_MIN 3)."""
+        M.accepter(self.publier(numero=2))
+        self.marqueur('2.0.0', 'standard')
+        self.assertIsNotNone(M.disponible(d.FORMULES['standard']))
+        C.NUMERO_MIN = 3
+        self.assertIsNone(M.disponible(d.FORMULES['standard']))
 
     def test_version_derniere_connue_distincte_de_l_installee(self):
         M.accepter(self.publier(numero=4))
-        self.marqueur('2.0.0')
-        self.assertIsNone(M.disponible(d.FORMULES['full']))
+        self.marqueur('2.0.1')
+        self.assertIsNone(M.disponible(d.UNIQUE))
         self.assertEqual(M.lire_confiance()['numero'], 4)
-
 
     def test_script_trop_ancien_sans_question(self):
         """Interface annoncée qui demande un script plus récent : un message, aucune question, aucun téléchargement."""
         from dp import installation as I
-        M.accepter(self.publier(version_standard={'version': '2.0.1', 'script_min': '2.0.1'}, packs={'standard': self.packs['standard']}, script={'version': '2.0.1'}))
-        self.marqueur('2.0.0')
+        M.accepter(self.publier(version_full={'version': '2.0.2', 'script_min': '2.0.2'}, script={'version': '2.0.2'}))
+        self.marqueur('2.0.1')
         messages, appels = [], []
         vrais = (I.formules.retenue, I.version_script, I.installer, I.kodi.dialog)
-        I.formules.retenue = lambda: d.FORMULES['standard']
-        I.version_script = lambda: '2.0.0'
+        I.formules.retenue = lambda: d.UNIQUE
+        I.version_script = lambda: '2.0.1'
         I.installer = lambda **a: appels.append(a)
         I.kodi.dialog = lambda: types.SimpleNamespace(ok=lambda titre, texte: messages.append(texte),
                                                       yesno=lambda *a: self.fail('question posée'))
@@ -355,7 +385,7 @@ class Disponible(Base):
             I.formules.retenue, I.version_script, I.installer, I.kodi.dialog = vrais
         self.assertEqual(appels, [])
         self.assertEqual(Faux.demandes, [])
-        self.assertIn('2.0.1 minimum, tu as la 2.0.0', messages[0])
+        self.assertIn('2.0.2 minimum, tu as la 2.0.1', messages[0])
 
 
 class Fonds(Base):
@@ -483,13 +513,13 @@ class ArrierePlan(Base):
         # échec récent mais réussite il y a 2 jours : due à la semaine
         self.assertEqual(V.attente({'version_script': v, 'reussie': m - 2 * 86400, 'tentative': m - 3600}, m, v), 5 * 86400)
 
-    def lancer(self, reports=0, version='2.0.0', occupe=False):
+    def lancer(self, reports=0, version='2.0.1', occupe=False, formule='unique'):
         vrai = M.occupe
         M.occupe = lambda assistant_compte=True: occupe
         notifications = []
         sys.modules['xbmcgui'].Dialog = lambda: types.SimpleNamespace(notification=lambda *a: notifications.append(a[1]))
         try:
-            M.verifier_en_arriere_plan(reports, version, d.FORMULES['standard'])
+            M.verifier_en_arriere_plan(reports, version, d.FORMULES[formule])
         finally:
             M.occupe = vrai
         return notifications
@@ -514,27 +544,43 @@ class ArrierePlan(Base):
         self.assertEqual(xbmc.commandes, ['AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,0),1440,silent)'])
         self.assertEqual(Faux.demandes, [])        # aucune requête réseau pendant une lecture
 
-    def test_notification_une_seule_fois_sans_rien_telecharger(self):
-        self.publier(version_standard={'version': '2.0.1'}, packs={'standard': self.packs['standard']})
+    def marqueur(self, version, formule='unique'):
         with open(C.MARQUEUR_PACK, 'w') as sortie:
-            json.dump({'version_pack': '2.0.0'}, sortie)
-        self.assertEqual(self.lancer(), ["Nouvelle interface 2.0.1 disponible : ouvre DaRk-PrOphEt pour l'installer"])
+            json.dump({'formule': formule, 'version_pack': version}, sortie)
+
+    def test_notification_une_seule_fois_sans_rien_telecharger(self):
+        self.publier(version_full={'version': '2.0.2'})
+        self.marqueur('2.0.1')
+        self.assertEqual(self.lancer(), ["Nouvelle interface 2.0.2 disponible : ouvre DaRk-PrOphEt pour l'installer"])
         self.assertIn('AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,0),10080,silent)', xbmc.commandes)
         self.assertEqual(Faux.demandes, ['/derniere.json'])
         self.assertEqual(self.lancer(), [])        # pas de répétition
         etat = V.lire_verification()
-        self.assertEqual(etat['version_script'], '2.0.0')
+        self.assertEqual(etat['version_script'], '2.0.1')
         self.assertGreaterEqual(etat['reussie'], etat['tentative'])
 
+    def test_passage_a_la_version_unique_propose_une_seule_fois_hors_lecture(self):
+        self.publier()
+        for ancienne in ('allegee', 'standard', 'full'):
+            with self.subTest(ancienne=ancienne):
+                V.ecrire_json(V.VERIFICATION, {})
+                self.marqueur('2.0.0', ancienne)
+                Faux.demandes[:] = []
+                self.assertEqual(self.lancer(formule=ancienne, occupe=True), [])   # pendant une lecture : rien
+                self.assertEqual(Faux.demandes, [])
+                self.assertEqual(self.lancer(formule=ancienne),
+                                 ['Version unique 2.0.1 disponible : ouvre DaRk-PrOphEt pour y passer quand tu veux'])
+                self.assertEqual(self.lancer(formule=ancienne), [])            # une seule fois
+        self.assertEqual(Faux.demandes[-1], '/derniere.json')   # rien d'autre n'est téléchargé
+
     def test_ordre_script_puis_interface(self):
-        self.publier(version_standard={'version': '2.0.1', 'script_min': '2.0.1'}, packs={'standard': self.packs['standard']}, script={'version': '2.0.1'})
-        with open(C.MARQUEUR_PACK, 'w') as sortie:
-            json.dump({'version_pack': '2.0.0'}, sortie)
-        self.assertEqual(self.lancer(), ["Nouvelle interface 2.0.1 : Kodi doit d'abord mettre DaRk-PrOphEt à jour"])
+        self.publier(version_full={'version': '2.0.2', 'script_min': '2.0.2'}, script={'version': '2.0.2'})
+        self.marqueur('2.0.1')
+        self.assertEqual(self.lancer(), ["Nouvelle interface 2.0.2 : Kodi doit d'abord mettre DaRk-PrOphEt à jour"])
         self.assertEqual(self.lancer(), [])
         # Kodi a mis le script à jour : la même interface est maintenant proposée, une fois.
-        self.assertEqual(self.lancer(version='2.0.1'), ["Nouvelle interface 2.0.1 disponible : ouvre DaRk-PrOphEt pour l'installer"])
-        self.assertEqual(self.lancer(version='2.0.1'), [])
+        self.assertEqual(self.lancer(version='2.0.2'), ["Nouvelle interface 2.0.2 disponible : ouvre DaRk-PrOphEt pour l'installer"])
+        self.assertEqual(self.lancer(version='2.0.2'), [])
 
     def test_panne_reseau_une_seule_tentative_notee(self):
         C.PACKS_URL = 'http://127.0.0.1:9/'
@@ -544,14 +590,13 @@ class ArrierePlan(Base):
         self.assertNotIn('reussie', etat)
         # une seule tentative, la suivante dans un jour (pas de boucle)
         self.assertEqual(xbmc.commandes, ['AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,0),1440,silent)'])
-        self.assertFalse(V.due(etat, etat['tentative'] + 3600, '2.0.0'))
+        self.assertFalse(V.due(etat, etat['tentative'] + 3600, '2.0.1'))
 
     def test_signature_invalide_rien_n_est_propose(self):
-        self.publier(version_standard={'version': '2.0.1'}, packs={'standard': self.packs['standard']}, noms=('test-inconnue',))
-        with open(C.MARQUEUR_PACK, 'w') as sortie:
-            json.dump({'version_pack': '2.0.0'}, sortie)
+        self.publier(version_full={'version': '2.0.2'}, noms=('test-inconnue',))
+        self.marqueur('2.0.1')
         self.assertEqual(self.lancer(), [])
-        self.assertIsNone(M.disponible(d.FORMULES['standard']))
+        self.assertIsNone(M.disponible(d.UNIQUE))
 
 
 class ClesDeProduction(unittest.TestCase):

@@ -11,15 +11,22 @@ from dp import kodi
 from dp import transactions
 
 
-def entrees(ecarts=(), nouvelle=None):
-    installee = formules.retenue() is not None
+def entrees(ecarts=(), nouvelle=None, manquantes=()):
+    formule = formules.retenue()
     lignes = [('Réparer l\'installation (incohérence détectée)', 'installation', 'reparer')] if ecarts else []
-    if nouvelle and not ecarts:
+    if formules.a_migrer(formule):
+        lignes.append(('Passer à la version unique de DaRk-PrOphEt', 'installation', 'migrer'))
+    elif nouvelle and not ecarts:
         lignes.append(('Installer la nouvelle interface (%s)' % nouvelle, 'installation', 'mettre_a_jour'))
-    lignes += [("Mettre l'interface à jour ou changer de formule" if installee else 'Installer DaRk-PrOphEt',
-                'installation', 'installer')]
-    if installee and C.FONDS:
-        lignes.append(("Changer le fond d'écran", 'interface', 'changer_fond'))
+    if formule is None:
+        lignes.append(('Installer DaRk-PrOphEt', 'installation', 'installer'))
+    elif not formules.a_migrer(formule):
+        if manquantes:
+            lignes.append(('Installer les extensions manquantes (%d)' % len(manquantes), 'installation', 'completer'))
+        if not ecarts:
+            lignes.append(("Réinstaller l'interface", 'installation', 'reparer'))
+        if C.FONDS:
+            lignes.append(("Changer le fond d'écran", 'interface', 'changer_fond'))
     lignes += [('Mes identifiants Catch-up TV', 'catchup', 'identifiants'),
                ('Nettoyer Kodi', 'stockage', 'nettoyer'),
                ('Réinitialiser les réglages', 'installation', 'reinitialiser')]
@@ -46,7 +53,7 @@ def _afficher():
     formule = formules.retenue()
     mises_a_jour.lancer_a_l_ouverture(formule)
     trouvee = mises_a_jour.disponible(formule)
-    lignes = entrees(ecarts, trouvee and trouvee[0])
+    lignes = entrees(ecarts, trouvee and trouvee[0], installation.manquantes() if formule else ())
     choix = kodi.dialog().select(C.TITRE, [libelle for libelle, _, _ in lignes])
     if choix < 0:
         return
