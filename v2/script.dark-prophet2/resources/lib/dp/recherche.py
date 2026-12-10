@@ -18,6 +18,7 @@ def tuile(poignee, requete):
     """Tuile ouverte comme un dossier : Kodi n'affiche rien (dossier refusé, sans message), puis la recherche ou vStream
     s'ouvrent comme depuis le menu latéral. Faux si l'adresse ne vise ni l'une ni l'autre (assistant)."""
     xbmcplugin.endOfDirectory(poignee, succeeded=False, updateListing=False, cacheToDisc=False)
+    refermer_fenetre_vide()
     params = dict(parse_qsl(requete.lstrip('?')))
     if params.get('action') == 'recherche':
         rechercher(params.get('genre', ''), params.get('sections', ''))
@@ -26,6 +27,22 @@ def tuile(poignee, requete):
     else:
         return False
     return True
+
+
+def refermer_fenetre_vide():
+    """Dossier refusé : Kodi laisse la fenêtre ouverte sur sa racine (Vidéos « Fichiers… », ou Programmes « .. » depuis
+    la liste des extensions) ; Retour ramène à l'écran d'origine avant la suite (vu au banc). Rien à faire si Kodi est
+    resté sur la liste d'où l'on vient (adresse non vide)."""
+    vide = 'String.IsEmpty(Container.FolderPath) + [Window.IsActive(videos) | Window.IsActive(programs)]'
+    for _ in range(20):
+        if xbmc.getCondVisibility(vide):
+            xbmc.executebuiltin('Action(Back)')
+            for _ in range(30):
+                xbmc.sleep(100)
+                if not xbmc.getCondVisibility(vide):
+                    return
+            return
+        xbmc.sleep(100)
 
 
 def vstream(page=''):

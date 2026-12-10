@@ -605,8 +605,9 @@ class TuilesDesRangees(unittest.TestCase):
     """Source « plugin » du script : dossier refusé sans message, puis la recherche ou vStream."""
 
     def setUp(self):
-        self.vrais = {n: getattr(d, n) for n in ('rechercher', 'vstream')}
+        self.vrais = {n: getattr(d, n) for n in ('rechercher', 'vstream', 'refermer_fenetre_vide')}
         self.appels = []
+        d.refermer_fenetre_vide = lambda: self.appels.append('refermer')
         d.rechercher = lambda genre='', sections='': self.appels.append(('recherche', genre, sections))
         d.vstream = lambda page='': self.appels.append(('vstream', page))
 
@@ -620,7 +621,7 @@ class TuilesDesRangees(unittest.TestCase):
         self.assertTrue(d.tuile(7, '?action=recherche&genre=tv&sections=animation_series'))
         self.assertTrue(d.tuile(8, '?action=vstream'))
         self.assertFalse(d.tuile(9, ''))   # RunAddon (liste des extensions de Kodi) : default.py ouvre l'assistant
-        self.assertEqual(self.appels, [('recherche', 'tv', 'animation_series'), ('vstream', '')])
+        self.assertEqual(self.appels, ['refermer', ('recherche', 'tv', 'animation_series'), 'refermer', ('vstream', ''), 'refermer'])
         self.assertEqual([(a[0], k['succeeded']) for a, k in fins], [(7, False), (8, False), (9, False)])
 
 
