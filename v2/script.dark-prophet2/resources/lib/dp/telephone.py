@@ -18,6 +18,7 @@ import os
 import secrets
 import struct
 import threading
+import unicodedata
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl
@@ -51,6 +52,13 @@ def adresse_locale(ip):
     return adresse.version == 4 and any(adresse in reseau for reseau in RESEAUX_LOCAUX)
 
 
+def conforme(valeur):
+    """Texte simple : ni caractère de contrôle ou invisible (catégories C*, séparateurs de ligne), ni balise de mise
+    en forme de Kodi ([COLOR], [CR]…), qui s'afficherait ensuite dans les listes."""
+    return not any(c in '[]' or unicodedata.category(c)[0] == 'C' or unicodedata.category(c) in ('Zl', 'Zp')
+                   for c in valeur)
+
+
 class Session(object):
     """Une session de saisie : jeton, champs attendus, essais refusés, saisie unique."""
 
@@ -81,8 +89,7 @@ class Session(object):
         champs = {}
         for cle, valeur in paires:
             valeur = valeur.strip()
-            if cle not in self.attendus or cle in champs or len(valeur) > CHAMP_MAX \
-                    or any(ord(c) < 32 or 127 <= ord(c) < 160 for c in valeur):
+            if cle not in self.attendus or cle in champs or len(valeur) > CHAMP_MAX or not conforme(valeur):
                 self.refuser('saisie non conforme')
             champs[cle] = valeur
         return champs
@@ -90,7 +97,7 @@ class Session(object):
     def recevoir(self, corps):
         champs = self.lire(corps)
         with self.verrou:
-            if self.acceptee:
+            if self.acceptee or self.fin.is_set():   # déjà reçue, ou session close (Retour, expiration) entre-temps
                 deja = True
             else:
                 deja, self.acceptee = False, True

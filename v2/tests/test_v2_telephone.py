@@ -62,6 +62,20 @@ class Validation(unittest.TestCase):
             with self.assertRaises(T.Refus, msg=faute):
                 s.recevoir(faute)
 
+    def test_ni_invisible_ni_balise_de_kodi(self):
+        for faute in ('a\u200bb', 'a\u202eb', 'a\u2028b', '[COLOR red]x[/COLOR]', 'x[CR]y', 'a\x7fb'):
+            s = T.Session(lambda champs: self.fail('enregistré'), CHAMPS)
+            with self.subTest(faute=faute), self.assertRaises(T.Refus):
+                s.recevoir(corps(**{'tf1plus.login': faute}))
+        self.assertEqual(self.s.recevoir(corps(**{'tf1plus.login': 'prénom.nom+tv@exemple.invalid'}))[0], True)
+
+    def test_rien_d_enregistre_apres_la_fin_de_session(self):
+        """Formulaire envoyé pendant que l'on appuie sur Retour (ou à l'expiration) : rien n'est enregistré."""
+        self.s.fin.set()
+        with self.assertRaises(T.Refus):
+            self.s.recevoir(corps(**{'tf1plus.login': FICTIF}))
+        self.assertEqual(self.recu, [])
+
     def test_arret_apres_cinq_refus(self):
         for _ in range(T.ESSAIS_MAX):
             self.assertFalse(self.s.fin.is_set())

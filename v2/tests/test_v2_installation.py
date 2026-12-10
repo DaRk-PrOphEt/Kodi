@@ -155,7 +155,7 @@ class Parcours(unittest.TestCase):
     def setUp(self):
         noms = ('installer_tout', 'installe', 'noter_etat_avant', 'franciser', 'regler_confort', 'relier_alkoflix',
                 'relier_vstream', 'obtenir_pack', 'choisir_fond', 'appliquer_ici', 'nettoyer_paquets_installes',
-                'rpc', 'place_libre', 'version_script', 'FICHIER_FORMULE')
+                'rpc', 'place_libre', 'version_script', 'FICHIER_FORMULE', 'lecture_en_cours', 'formule_du_pack')
         self.vrais = {n: getattr(d, n) for n in noms}
         self.journal, self.messages, self.questions = [], [], []
         self.oui = True
@@ -295,6 +295,53 @@ class Parcours(unittest.TestCase):
         d.retenir(d.UNIQUE)
         d.migrer()
         self.assertEqual(self.journal, [])
+
+    def test_jamais_pendant_une_lecture(self):
+        d.lecture_en_cours = lambda: True
+        for faire in (lambda: self.migrer_depuis('standard', d.ANCIENNES['standard'].extensions), d.installer):
+            faire()
+            self.assertEqual(self.journal, [])
+            self.assertEqual(self.questions, [])
+            self.assertIn('lecture est en cours', self.messages[-1])
+        self.assertEqual(d.retenue().cle, 'standard')
+
+    def test_mise_a_jour_garde_les_reglages(self):
+        """Interface suivante (2.0.2…) : ni francisation ni réglages complets ; seules les extensions ajoutées sont réglées."""
+        import dp.mises_a_jour as M2
+        disponible = M2.disponible
+        M2.disponible = lambda formule: None
+        try:
+            d.retenir(d.UNIQUE)
+            self.presentes = set(d.UNIQUE.extensions) - {d.INTRO}
+            d.mettre_a_jour()
+        finally:
+            M2.disponible = disponible
+        self.assertIn('réglages personnels ne sont pas touchés', self.questions[0])
+        self.assertIn(('appliquer', 'unique'), self.journal)
+        for intouche in ('franciser', ('confort', None), 'relier_alkoflix'):
+            self.assertNotIn(intouche, self.journal)
+        self.assertIn(('confort', (d.INTRO,)), self.journal)
+
+    def test_extension_eteinte_rallumee_garde_ses_reglages(self):
+        """vStream installé mais éteint (2.0.0 passée de Full en Standard, ou éteint par l'utilisateur) : rallumé,
+        relié à TMDb Helper, mais ses propres réglages ne sont pas réécrits."""
+        d.rpc = lambda m, p=None: {'addon': {'enabled': False}} if m == 'Addons.GetAddonDetails' and (p or {}).get('addonid') == d.VSTREAM else {}
+        self.migrer_depuis('full', set(d.ANCIENNES['full'].extensions) - {d.VSTREAM})
+        self.assertIn(d.VSTREAM, self.presentes)
+        self.assertIn(('vstream', True), self.journal)
+        confort = [j for j in self.journal if j[0] == 'confort']
+        self.assertEqual(len(confort), 1)
+        self.assertNotIn(d.VSTREAM, confort[0][1])
+
+    def test_reparer_quand_la_bascule_n_est_pas_notee(self):
+        """Noté Standard (2.0.0), interface unique déjà en place : « Réparer » passe par le passage, réglages gardés."""
+        d.retenir(d.FORMULES['standard'])
+        d.formule_du_pack = lambda: d.UNIQUE
+        self.presentes = set(d.UNIQUE.extensions)
+        d.reparer()
+        self.assertIn('version unique', self.questions[0])
+        self.assertNotIn('franciser', self.journal)
+        self.assertEqual(d.retenue().cle, 'unique')
 
     def test_reparer_une_2_0_0_la_fait_passer_a_la_version_unique(self):
         d.retenir(d.FORMULES['full'])

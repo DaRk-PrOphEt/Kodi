@@ -66,11 +66,12 @@ def manquantes():
 
 def reparer():
     """Remet en ordre l'installation par le parcours normal (une 2.0.0 passe alors à la version unique)."""
-    formule = formule_du_pack() or formules.retenue()
-    if formule is None:
+    notee, pack = formules.retenue(), formule_du_pack()
+    if notee is None and pack is None:
         return
-    if formules.a_migrer(formule):
-        migrer(formule)
+    ancienne = next((f for f in (pack, notee) if f is not None and formules.a_migrer(f)), None)
+    if ancienne is not None:
+        migrer(ancienne)
     else:
         installer(question="Remettre DaRk-PrOphEt en ordre ?[CR]L'interface est réinstallée et les extensions manquantes "
                            "installées ; tes comptes, favoris et reprises ne sont pas touchés.")
@@ -95,8 +96,8 @@ def mettre_a_jour():
     if trouvee and mises_a_jour.script_trop_ancien(trouvee[1], version_script()):
         kodi.dialog().ok(C.TITRE, mises_a_jour.message_script(trouvee[0], trouvee[1], version_script()))   # sans question
         return
-    installer(question="Installer la nouvelle interface ?[CR]Tes comptes, favoris, reprises et réglages personnels ne "
-                       "sont pas touchés.")
+    installer(garder_reglages=True, question="Installer la nouvelle interface ?[CR]Tes comptes, favoris, reprises et "
+                                             "réglages personnels ne sont pas touchés.")
 
 
 def migrer(ancienne=None):
@@ -106,7 +107,7 @@ def migrer(ancienne=None):
     ancienne = ancienne or formules.retenue()
     if not formules.a_migrer(ancienne):
         return
-    installer(migration=True, question=(
+    installer(garder_reglages=True, question=(
         "Passer à la version unique de DaRk-PrOphEt (formule %s jusqu'ici) ?[CR]Une seule interface, légère, avec les menus "
         "de l'Allégée, et les extensions de la Full (vStream, « Passer l'intro »). Kodi n'est pas réinstallé : tes "
         "comptes, favoris, reprises, listes et réglages personnels restent." % ancienne.libelle))
@@ -125,10 +126,12 @@ def completer():
         return
     if not stockage.controler_place():
         return
+    presentes = set(sur_l_appareil(absentes))
     restees = extensions.installer_tout(absentes)
     if restees is None:
         return
-    integrer([addon_id for addon_id in absentes if kodi.installe(addon_id)])
+    integrer([a for a in absentes if kodi.installe(a) and a not in presentes],
+             rallumees=[a for a in absentes if kodi.installe(a) and a in presentes])
     if restees:
         kodi.dialog().ok(C.TITRE, "Toujours pas installé : %s.[CR]Le dépôt de l'extension est peut-être indisponible pour "
                                   "le moment : réessaie plus tard. Le reste fonctionne sans." % noms(restees))
@@ -140,18 +143,32 @@ def noms(addon_ids):
     return ', '.join(C.NOMS.get(addon_id, addon_id) for addon_id in addon_ids)
 
 
-def integrer(nouvelles):
-    """Réglages de confort des extensions qu'on vient d'ajouter, et lecteur vStream de TMDb Helper."""
-    reglages.regler_confort(seulement=nouvelles)
-    if C.VSTREAM in nouvelles:
+def sur_l_appareil(addon_ids):
+    """Extensions installées, même éteintes (System.HasAddon ne voit pas une extension éteinte, JSON-RPC si)."""
+    return [a for a in addon_ids if kodi.installe(a) or (kodi.rpc('Addons.GetAddonDetails', {'addonid': a}) or {}).get('addon')]
+
+
+def lecture_en_cours():
+    return xbmc.Player().isPlaying() or xbmc.getCondVisibility('Window.IsActive(fullscreenvideo)')
+
+
+def integrer(nouvelles, rallumees=()):
+    """Réglages de confort des extensions qu'on vient d'installer (une extension seulement rallumée garde les siens),
+    et lecteur vStream de TMDb Helper si vStream n'était pas en service."""
+    reglages.regler_confort(seulement=list(nouvelles))
+    if C.VSTREAM in nouvelles or C.VSTREAM in rallumees:
         reglages.relier_vstream(True)
 
 
-def installer(question=None, migration=False):
+def installer(question=None, garder_reglages=False):
     """Installation neuve, mise à jour de l'interface, réparation et passage de la 2.0.0 à la version unique : même
     parcours. Rien n'est modifié tant que les métadonnées signées et le pack ne sont pas vérifiés ; rien n'est
     remplacé tant que les extensions indispensables ne sont pas là. Une extension facultative indisponible
-    n'arrête rien : elle est citée à la fin."""
+    n'arrête rien : elle est citée à la fin. Mise à jour et passage de la 2.0.0 (`garder_reglages`) : les réglages de
+    Kodi et des extensions déjà en service restent ; seules les extensions ajoutées reçoivent les nôtres."""
+    if lecture_en_cours():
+        kodi.dialog().ok(C.TITRE, "Une lecture est en cours : arrête-la d'abord, puis relance. Rien n'a été modifié.")
+        return
     if ancienne_version():
         kodi.dialog().ok(C.TITRE, "L'ancienne version de DaRk-PrOphEt (1.x) est installée sur ce Kodi. La 2.0 s'installe "
                                   "sur une installation de Kodi propre (Kodi désinstallé puis réinstallé, ou ses données "
@@ -174,7 +191,8 @@ def installer(question=None, migration=False):
     if not stockage.controler_place():
         return
     reglages.noter_etat_avant()
-    avant = set(a for a in formule.extensions if kodi.installe(a))
+    actives = set(a for a in formule.extensions if kodi.installe(a))
+    presentes = set(sur_l_appareil(formule.extensions))
     absentes = extensions.installer_tout(formule.extensions)
     if absentes is None:
         return
@@ -186,9 +204,10 @@ def installer(question=None, migration=False):
                                   % (nom, installee, (' (%s)' % raison) if raison else ''))
         return
     fond = interface.choisir_fond(redemander=actuelle is None)
-    if migration:
-        # Les réglages de Kodi et des extensions déjà là ont pu être changés depuis la 2.0.0 : on n'y touche pas.
-        integrer([a for a in formule.extensions if a not in avant and kodi.installe(a)])
+    if garder_reglages:
+        # Les réglages de Kodi et des extensions déjà là ont pu être changés depuis l'installation : on n'y touche pas.
+        ajoutees = [a for a in formule.extensions if a not in actives and kodi.installe(a)]
+        integrer([a for a in ajoutees if a not in presentes], rallumees=[a for a in ajoutees if a in presentes])
     else:
         reglages.franciser()
         reglages.regler_confort()
@@ -218,6 +237,9 @@ def reinitialiser():
     """Défait ce que l'installation a mis en place : réglages d'habillage et réglages de Kodi d'avant. Les
     extensions restent installées (Kodi n'a pas de commande pour les désinstaller). Rien n'est effacé tant que
     les réglages d'habillage d'avant ne sont pas remis."""
+    if lecture_en_cours():
+        kodi.dialog().ok(C.TITRE, "Une lecture est en cours : arrête-la d'abord, puis relance. Rien n'a été modifié.")
+        return
     if not kodi.dialog().yesno(C.TITRE, "Revenir à Kodi comme avant l'installation ?[CR]L'habillage et les réglages d'avant "
                                         "sont remis. Les extensions restent installées."):
         return
