@@ -43,7 +43,7 @@ v2/
 | `interface` | fonds (aucun distribué en 2.0 : fond natif d'AF3, aussi écran de démarrage fixe ; téléchargement vérifié par les métadonnées signées conservé pour plus tard), réglages texte de l'habillage | xbmc |
 | `listes` | rafraîchissement des rangées de reprise / favoris (service ; Standard et Full 2.0.0 non migrées seulement) | xbmc |
 | `stockage` | place nécessaire, nettoyage des archives de Kodi, « Nettoyer Kodi » | xbmc |
-| `catchup` | identifiants Catch-up TV (télécommande, ou adresses depuis un téléphone) | xbmcaddon, xbmcgui |
+| `catchup` | identifiants Catch-up TV (télécommande, ou depuis un téléphone) | xbmcaddon, xbmcgui |
 | `telephone` | saisie temporaire depuis un téléphone du réseau local (QR code), chargé seulement à la demande | xbmc, xbmcgui (à la demande) |
 | `recherche` | recherche limitée au catalogue alkoFlix ; accès à vStream du menu « Autres » | xbmc, xbmcaddon |
 | `signature` | vérification Ed25519 des métadonnées (python-ecdsa, importé seulement au moment de vérifier), enveloppe, clés révoquées | — |
@@ -155,17 +155,22 @@ premier démarrage : 3-4 appels alkoFlix inutiles mesurés au lot 1).
 ## Saisie des identifiants
 
 Dans Kodi (télécommande ou clavier USB/Bluetooth), par « Mes identifiants Catch-up TV ». Depuis la 2.0.1, les
-**adresses** (jamais les mots de passe) peuvent aussi être saisies depuis un téléphone du même réseau
-(`dp/telephone.py`, rétabli à partir du code du lot 3, sans la cryptographie écrite à la main) :
-- seulement à la demande (« Saisir les adresses depuis mon téléphone (QR code)… »), après un avertissement : réseau de
-  confiance seulement, page HTTP ni chiffrée ni authentifiée ; aucun serveur au démarrage ni permanent ;
+identifiants complets (**adresses et mots de passe**) peuvent aussi être saisis depuis un téléphone du même réseau
+(`dp/telephone.py` ; chiffrement de la page `resources/telephone.js` repris tel quel de la 2.0 lot 2, décision de
+l'éditeur du 10/12/2026) :
+- seulement à la demande (« Saisir depuis mon téléphone (QR code)… »), après un avertissement : réseau de confiance
+  seulement, page non protégée comme un site HTTPS, Kodi non authentifié ; aucun serveur au démarrage ni permanent ;
 - adresse privée exigée (10/8, 172.16/12, 192.168/16, 169.254/16), écoute sur elle seule, ports 8765-8770, aucune
   ouverture de port sur la box ;
-- jeton aléatoire de 128 bits par session, une seule saisie acceptée, 5 requêtes refusées au plus ;
+- jeton aléatoire de 128 bits et clé de 256 bits par session ; la clé est dans le fragment de l'adresse du QR code
+  (#…), que le navigateur n'envoie jamais ; la page chiffre et signe la saisie (taille fixe de 4 096 octets) avant
+  l'envoi : aucun identifiant ni mot de passe en clair sur le Wi-Fi ;
+- une seule saisie acceptée, 5 requêtes refusées au plus (signature fausse, autre session, message modifié…) ;
 - arrêt du serveur dès la saisie enregistrée, à Retour, au bout de 5 minutes ou à la première erreur ;
-- formulaire HTML sans JavaScript ; seuls les champs `<compte>.login` attendus, valeurs bornées et contrôlées ;
-  requêtes bornées, une requête par connexion, 4 connexions à la fois, délais par connexion ;
-- rien de la saisie ni des adresses dans le journal ; image du QR code effacée à la fermeture.
+- seuls les champs `<compte>.login` et `<compte>.password` attendus, valeurs bornées et contrôlées ; requêtes bornées,
+  une requête par connexion, 4 connexions à la fois, délais par connexion ; aucun identifiant renvoyé au téléphone ;
+- rien de la saisie, du jeton ni de la clé dans le journal ; image du QR code effacée à la fermeture.
+Limite : protège de l'écoute du réseau, pas d'un appareil malveillant du même réseau qui modifierait la page servie.
 Voir `ETUDE-SAISIE-TELEPHONE.md` pour les limites (attaquant actif du réseau local).
 
 ## Stockage et mesures
@@ -180,7 +185,7 @@ Voir `ETUDE-SAISIE-TELEPHONE.md` pour les limites (attaquant actif du réseau lo
 | Fichier | Contenu |
 | --- | --- |
 | `test_v2_installation.py` | manifeste, installation unique, passage depuis chaque formule 2.0.0 (coupure à chaque étape), extensions manquantes, archives de Kodi, modules chargés seuls, service léger, un seul serveur réseau (saisie à la demande), aucun reste de la 1.x |
-| `test_v2_telephone.py` | saisie depuis un téléphone : validation, annulation, expiration, connexions non autorisées, arrêt effectif du serveur |
+| `test_v2_telephone.py` | saisie depuis un téléphone : chiffrement (vrai telephone.js exécuté par Node), validation, annulation, expiration, connexions non autorisées, arrêt effectif du serveur |
 | `test_v2_generateur.py` | pack unique reproductible, identique à l'Allégée 2.0.0 plus vStream, gardes du générateur |
 | `test_v2_listes.py` | surveillance : démarrage, absence de changement, changements regroupés, lecture, anti-boucle, illisible, formules, vraies bases SQLite |
 | `test_lot0_telechargements.py` | 1.x porté : téléchargements bornés, validation des archives |

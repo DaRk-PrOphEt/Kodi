@@ -19,7 +19,7 @@
     </extension>
     <extension point="xbmc.addon.metadata">
         <summary lang="fr_FR">Arctic Fuse 3, alkoFlix et Catch-up TV configurés par DaRk-PrOphEt</summary>
-        <description lang="fr_FR">Installe Arctic Fuse 3, alkoFlix et Catch-up TV &amp; More avec l'interface de DaRk-PrOphEt : une seule installation, légère (menus cliquables, sans jaquettes à l'accueil), adaptée aussi aux boîtiers modestes, avec vStream, « Chercher dans vStream » et le bouton « Passer l'intro » de TheIntroDB quand ils sont disponibles. Identifiants de replay saisis dans Kodi (télécommande ou clavier), ou les adresses depuis un téléphone du même réseau (QR code). Pour une installation propre de Kodi 21.3 Omega (seule version testée).</description>
+        <description lang="fr_FR">Installe Arctic Fuse 3, alkoFlix et Catch-up TV &amp; More avec l'interface de DaRk-PrOphEt : une seule installation, légère (menus cliquables, sans jaquettes à l'accueil), adaptée aussi aux boîtiers modestes, avec vStream, « Chercher dans vStream » et le bouton « Passer l'intro » de TheIntroDB quand ils sont disponibles. Identifiants de replay saisis dans Kodi (télécommande ou clavier), ou depuis un téléphone du même réseau (QR code). Pour une installation propre de Kodi 21.3 Omega (seule version testée).</description>
         <platform>all</platform>
         <assets>
             <icon>icon.png</icon>

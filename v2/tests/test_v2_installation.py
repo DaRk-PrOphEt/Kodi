@@ -91,7 +91,7 @@ class ServeurDeSaisie(unittest.TestCase):
                 continue
             for nom in fichiers:
                 chemin = os.path.join(dossier, nom)
-                if nom.endswith(('.js', '.html')):
+                if nom.endswith(('.js', '.html')) and nom != 'telephone.js':
                     trouves.append(chemin)
                 elif nom.endswith(('.py', '.xml')) and nom != 'telephone.py':
                     with open(chemin, encoding='utf-8') as source:
@@ -105,10 +105,15 @@ class ServeurDeSaisie(unittest.TestCase):
         # Import dans la fonction de saisie seulement : ni le service, ni le menu, ni l'ouverture du module ne le chargent.
         self.assertNotIn('from dp import telephone\n', catchup.split('def par_telephone')[0])
 
-    def test_pas_de_cryptographie_maison(self):
+    def test_chiffrement_repris_tel_quel_de_la_2_0_lot_2(self):
+        """Décision de l'éditeur (10/12/2026) : mots de passe par le téléphone, jamais en clair, en reprenant
+        l'implémentation de la 2.0 (lot 2) sans nouvelle cryptographie. La page est figée à l'octet près."""
+        import hashlib
+        with open(os.path.join(SOURCE, 'resources', 'telephone.js'), 'rb') as source:
+            self.assertEqual(hashlib.sha256(source.read()).hexdigest(), '8039fc53c3a52ce336b42b44d5e64c4eaba0354019dd242cdc7b1a42723f9d5d')
         with open(os.path.join(SOURCE, 'resources', 'lib', 'dp', 'telephone.py'), encoding='utf-8') as source:
             texte = source.read()
-        for motif in ('import hmac', 'import hashlib', 'from hashlib', 'Crypto', 'cryptography', '<script', 'telephone.js'):
+        for motif in ('Crypto', 'cryptography', 'random.', 'md5', 'sha1'):
             self.assertNotIn(motif, texte)
 
 

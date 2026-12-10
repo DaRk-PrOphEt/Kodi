@@ -3,28 +3,53 @@
 connexions non autorisées, arrêt effectif du serveur. Identifiants fictifs seulement.
     python3 -I v2/tests/test_v2_telephone.py"""
 import os
+import json
 import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
 import types
 import unittest
 import urllib.error
-import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kodi_factice import SANDBOX, d, xbmc   # noqa: E402
 from dp import telephone as T   # noqa: E402
 
-CHAMPS = ['tf1plus.login', '6play.login', 'rmcbfmplay.login', 'sfrtv.login', 'abweb.login']
+COMPTES = ['tf1plus', '6play', 'rmcbfmplay', 'sfrtv', 'abweb']
+CHAMPS = [c + s for c in COMPTES for s in ('.login', '.password')]
 FICTIF = 'fictif-123@exemple.invalid'
-FORMULAIRE = {'Content-Type': 'application/x-www-form-urlencoded'}
+MDP = 'Mdp-fictif [1] é ✓'          # crochets et accents : permis dans un mot de passe
+JSON_ = {'Content-Type': 'application/json'}
+NODE = shutil.which('node')
 
 
-def corps(**champs):
-    return urllib.parse.urlencode(champs).encode()
+def chiffrer(cle, jeton, texte, nonce=b'\x01' * 16):
+    """Ce que fait telephone.js (DP.chiffrer), en Python, pour les tests rapides (concordance vérifiée par Node)."""
+    clair = texte.encode('utf-8')
+    bloc = clair + b' ' * (T.TAILLE_CLAIRE - len(clair))
+    kc, ks = T.deriver(cle)
+    chiffre = bytes(a ^ b for a, b in zip(bloc, T.flux(kc, nonce, T.TAILLE_CLAIRE)))
+    signe = T.hmac.new(ks, b'v1|' + jeton.encode('ascii') + b'|' + nonce + chiffre, T.hashlib.sha256).digest()
+    return json.dumps({'v': 1, 'n': T.b64(nonce), 'c': T.b64(chiffre), 't': T.b64(signe)}).encode()
+
+
+def chiffrer_js(cle, jeton, texte, nonce=b'\x01' * 16):
+    """Ce que la page envoie, calculé par le vrai telephone.js (Node)."""
+    programme = ('const DP=require(%s);const a=JSON.parse(process.argv[1]);'
+                 'process.stdout.write(JSON.stringify(DP.chiffrer(a[0],a[1],a[2],a[3],Uint8Array.from(a[4]))));') % json.dumps(T.JS)
+    sortie = subprocess.run([NODE, '-e', programme, json.dumps([T.b64(cle), jeton, texte, T.TAILLE_CLAIRE, list(nonce)])],
+                            capture_output=True, text=True, timeout=30)
+    if sortie.returncode:
+        raise ValueError(sortie.stderr)
+    return sortie.stdout.encode()
+
+
+def corps(session, champs, nonce=b'\x01' * 16):
+    return chiffrer(session.cle, session.jeton, json.dumps(champs, ensure_ascii=False), nonce)
 
 
 class Validation(unittest.TestCase):
@@ -32,49 +57,95 @@ class Validation(unittest.TestCase):
         self.recu = []
         self.s = T.Session(lambda champs: self.recu.append(champs) or 'ok', CHAMPS)
 
-    def test_saisie_conforme_acceptee_puis_session_terminee(self):
-        self.assertEqual(self.s.recevoir(corps(**{'tf1plus.login': ' %s ' % FICTIF, '6play.login': ''})), (True, 'ok'))
-        self.assertEqual(self.recu, [{'tf1plus.login': FICTIF, '6play.login': ''}])
+    def envoyer(self, champs, session=None, nonce=b'\x01' * 16):
+        session = session or self.s
+        return session.recevoir(corps(session, champs, nonce))
+
+    def test_adresse_et_mot_de_passe_acceptes_puis_session_terminee(self):
+        self.assertEqual(self.envoyer({'tf1plus.login': ' %s ' % FICTIF, 'tf1plus.password': MDP, '6play.login': ''}),
+                         (True, 'ok'))
+        self.assertEqual(self.recu, [{'tf1plus.login': FICTIF, 'tf1plus.password': MDP, '6play.login': ''}])
         self.assertTrue(self.s.fin.wait(5))   # arrêt dès la saisie enregistrée
 
-    def test_une_seule_saisie_par_session(self):
-        self.s.recevoir(corps(**{'tf1plus.login': FICTIF}))
+    def test_mot_de_passe_jamais_retouche(self):
+        self.envoyer({'tf1plus.password': '  espaces autour  '})
+        self.assertEqual(self.recu, [{'tf1plus.password': '  espaces autour  '}])
+
+    def test_jamais_en_clair_sur_le_reseau(self):
+        message = corps(self.s, {'tf1plus.login': FICTIF, 'tf1plus.password': MDP})
+        self.assertNotIn(MDP.encode(), message)
+        self.assertNotIn(b'Mdp-fictif', message)
+        self.assertNotIn(FICTIF.encode(), message)
+        brut = json.dumps({'tf1plus.login': FICTIF}).encode()   # ancien formulaire en clair : refusé
         with self.assertRaises(T.Refus):
-            self.s.recevoir(corps(**{'tf1plus.login': 'autre@exemple.invalid'}))
+            self.s.recevoir(brut)
+        with self.assertRaises(T.Refus):
+            self.s.recevoir(b'tf1plus.login=x&tf1plus.password=y')
+
+    def test_une_seule_saisie_par_session(self):
+        self.envoyer({'tf1plus.login': FICTIF})
+        with self.assertRaises(T.Refus):
+            self.envoyer({'tf1plus.login': 'autre@exemple.invalid'}, nonce=b'\x05' * 16)
         self.assertEqual(len(self.recu), 1)
 
-    def test_jamais_de_mot_de_passe_ni_champ_inconnu(self):
-        for faute in ({'tf1plus.login': FICTIF, 'tf1plus.password': 'motdepasse-fictif'}, {'inconnu.login': FICTIF},
-                      {'tf1plus': FICTIF}):
-            with self.subTest(faute=faute):
-                with self.assertRaises(T.Refus):
-                    self.s.recevoir(corps(**faute))
+    def test_champ_inconnu_refuse(self):
+        for faute in ({'inconnu.login': FICTIF}, {'tf1plus': FICTIF}, {'tf1plus.token': 'x'}):
+            with self.subTest(faute=faute), self.assertRaises(T.Refus):
+                self.envoyer(faute, session=T.Session(lambda champs: self.fail('enregistré'), CHAMPS))
         self.assertEqual(self.recu, [])
 
     def test_valeurs_controlees(self):
-        fautes = [corps(**{'tf1plus.login': 'x' * (T.CHAMP_MAX + 1)}),            # trop long
-                  corps(**{'tf1plus.login': 'a\nb'}),                              # caractère de contrôle
-                  b'tf1plus.login=a&tf1plus.login=b',                              # champ en double
-                  b'\xff\xfe',                                                      # pas de l'UTF-8
-                  b'&'.join(b'%s=x' % c.encode() for c in CHAMPS) + b'&abweb.login=y']   # trop de champs
+        fautes = [{'tf1plus.login': 'x' * (T.CHAMP_MAX + 1)},          # trop long
+                  {'tf1plus.password': 'x' * (T.CHAMP_MAX + 1)},
+                  {'tf1plus.login': 'a\nb'},                           # caractère de contrôle
+                  {'tf1plus.password': 'a\x00b'},
+                  {'tf1plus.login': 5},                                # pas du texte
+                  ['tf1plus.login']]                                   # pas un dictionnaire
         for faute in fautes:
             s = T.Session(lambda champs: self.fail('enregistré'), CHAMPS)
-            with self.assertRaises(T.Refus, msg=faute):
-                s.recevoir(faute)
+            with self.subTest(faute=faute), self.assertRaises(T.Refus):
+                s.recevoir(chiffrer(s.cle, s.jeton, json.dumps(faute)))
 
-    def test_ni_invisible_ni_balise_de_kodi(self):
+    def test_ni_invisible_ni_balise_de_kodi_dans_une_adresse(self):
         for faute in ('a\u200bb', 'a\u202eb', 'a\u2028b', '[COLOR red]x[/COLOR]', 'x[CR]y', 'a\x7fb'):
             s = T.Session(lambda champs: self.fail('enregistré'), CHAMPS)
             with self.subTest(faute=faute), self.assertRaises(T.Refus):
-                s.recevoir(corps(**{'tf1plus.login': faute}))
-        self.assertEqual(self.s.recevoir(corps(**{'tf1plus.login': 'prénom.nom+tv@exemple.invalid'}))[0], True)
+                self.envoyer({'tf1plus.login': faute}, session=s)
+        for faute in ('a\u200bb', 'a\u202eb'):                   # invisibles refusés aussi dans un mot de passe
+            s = T.Session(lambda champs: self.fail('enregistré'), CHAMPS)
+            with self.assertRaises(T.Refus):
+                self.envoyer({'tf1plus.password': faute}, session=s)
+        self.assertEqual(self.envoyer({'tf1plus.login': 'prénom.nom+tv@exemple.invalid'})[0], True)
 
     def test_rien_d_enregistre_apres_la_fin_de_session(self):
         """Formulaire envoyé pendant que l'on appuie sur Retour (ou à l'expiration) : rien n'est enregistré."""
         self.s.fin.set()
         with self.assertRaises(T.Refus):
-            self.s.recevoir(corps(**{'tf1plus.login': FICTIF}))
+            self.envoyer({'tf1plus.login': FICTIF})
         self.assertEqual(self.recu, [])
+
+    def test_message_modifie_ou_d_une_autre_session_refuse(self):
+        bon = json.loads(corps(self.s, {'tf1plus.login': 'x'}))
+        fautes = []
+        c = bytearray(T.deb64(bon['c'])); c[10] ^= 1
+        fautes.append(dict(bon, c=T.b64(bytes(c))))                   # texte chiffré modifié
+        fautes.append(dict(bon, c=T.b64(T.deb64(bon['c'])[:-1])))     # tronqué
+        s = bytearray(T.deb64(bon['t'])); s[0] ^= 1
+        fautes.append(dict(bon, t=T.b64(bytes(s))))                   # signature modifiée
+        fautes.append(dict(bon, n=T.b64(b'\x09' * 16)))               # autre nonce
+        fautes.append(dict(bon, v=2))
+        fautes = [json.dumps(f).encode() for f in fautes]
+        fautes.append(chiffrer(b'\x07' * 32, self.s.jeton, '{"tf1plus.login": "x"}'))   # mauvaise clé
+        fautes.append(chiffrer(self.s.cle, 'autre-jeton', '{"tf1plus.login": "x"}'))     # autre session
+        for faute in fautes:
+            with self.assertRaises(T.Refus):
+                self.s.recevoir(faute)
+        self.assertEqual(self.recu, [])
+
+    def test_taille_fixe_quelle_que_soit_la_saisie(self):
+        court = json.loads(corps(self.s, {'tf1plus.password': 'x'}))
+        long = json.loads(corps(self.s, {'tf1plus.password': 'x' * 180}, nonce=b'\x02' * 16))
+        self.assertEqual(len(court['c']), len(long['c']))
 
     def test_arret_apres_cinq_refus(self):
         for _ in range(T.ESSAIS_MAX):
@@ -85,7 +156,7 @@ class Validation(unittest.TestCase):
 
     def test_erreur_d_enregistrement_arrete_la_session(self):
         s = T.Session(lambda champs: 1 / 0, CHAMPS)
-        reussi, message = s.recevoir(corps(**{'tf1plus.login': FICTIF}))
+        reussi, message = self.envoyer({'tf1plus.login': FICTIF}, session=s)
         self.assertFalse(reussi)
         self.assertIn('télécommande', message)
         self.assertTrue(s.fin.wait(5))
@@ -103,16 +174,39 @@ class Validation(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
-    def test_formulaire_sans_mot_de_passe_ni_script_avec_avertissement(self):
+    def test_formulaire_adresses_et_mots_de_passe_chiffres_avec_avertissement(self):
         s = T.Session(None, CHAMPS)
-        html = T.formulaire(s, 'Titre', 'Consigne', [('TF1+', 'tf1plus.login', True), ('M6+', '6play.login', False)]).decode()
-        self.assertNotIn('type="password"', html)
-        self.assertNotIn('.password', html)
-        self.assertNotIn('<script', html)
-        self.assertNotIn('value=', html)              # aucun identifiant enregistré n'est renvoyé
+        html = T.formulaire(s, 'Titre', 'Consigne', [('TF1+', 'tf1plus', True), ('M6+', '6play', False)]).decode()
+        self.assertIn('name="tf1plus.login"', html)
+        self.assertIn('name="tf1plus.password" type="password"', html)
+        self.assertNotIn('value=', html)              # aucun identifiant ni mot de passe enregistré n'est renvoyé
         self.assertIn('déjà renseigné', html)
-        self.assertIn('action="/%s"' % s.jeton, html)
-        self.assertIn('ni chiffrée ni authentifiée', html)
+        self.assertIn('DP.chiffrer', html)            # chiffré par la page avant tout envoi
+        self.assertNotIn('method="post"', html)       # jamais d'envoi direct du formulaire (en clair)
+        self.assertNotIn(T.b64(s.cle), html)          # la clé n'est que dans le fragment de l'adresse (QR code)
+        self.assertIn('pas protégée comme un site HTTPS', html)
+
+
+@unittest.skipUnless(NODE, 'Node absent : la page ne peut pas être exécutée')
+class PageExecutee(unittest.TestCase):
+    """Le vrai telephone.js (repris tel quel de la 2.0 lot 2), exécuté par Node, et le script de Kodi s'accordent."""
+
+    def test_concordance_js_python_accents_compris(self):
+        recu = []
+        s = T.Session(lambda champs: recu.append(champs) or 'ok', CHAMPS)
+        champs = {'tf1plus.login': 'élodie@exemple.invalid', 'tf1plus.password': MDP}
+        texte = json.dumps(champs, ensure_ascii=False)
+        js, py = json.loads(chiffrer_js(s.cle, s.jeton, texte)), json.loads(chiffrer(s.cle, s.jeton, texte))
+        self.assertEqual({k: T.deb64(v) for k, v in js.items() if k != 'v'}, {k: T.deb64(v) for k, v in py.items() if k != 'v'})
+        self.assertEqual(s.recevoir(chiffrer_js(s.cle, s.jeton, texte)), (True, 'ok'))
+        self.assertEqual(recu, [champs])
+
+    def test_page_complete_sans_erreur_de_syntaxe(self):
+        s = T.Session(None, CHAMPS)
+        html = T.formulaire(s, 'T', 'C', [('TF1+', 'tf1plus', False)]).decode()
+        script = html.split('<script>')[1].split('</script>')[0]
+        sortie = subprocess.run([NODE, '--check', '-'], input=script, capture_output=True, text=True, timeout=30)
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
 
 
 class Serveur(unittest.TestCase):
@@ -144,11 +238,12 @@ class Serveur(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(entetes['Cache-Control'], 'no-store')
         self.assertIn("default-src 'none'", entetes['Content-Security-Policy'])
-        code, reponse, _ = self.requete(self.s.jeton, corps(**{'tf1plus.login': FICTIF}), FORMULAIRE)
+        self.assertIn("connect-src 'self'", entetes['Content-Security-Policy'])
+        code, reponse, _ = self.requete(self.s.jeton, corps(self.s, {'tf1plus.login': FICTIF, 'tf1plus.password': MDP}), JSON_)
         self.assertEqual(code, 200)
-        self.assertIn('Enregistré'.encode(), reponse)
-        self.assertEqual(self.recu, [{'tf1plus.login': FICTIF}])
-        self.assertFalse(any(FICTIF in ligne or self.s.jeton in ligne for ligne in xbmc.journal))
+        self.assertEqual(json.loads(reponse), {'ok': True, 'message': 'Enregistré'})
+        self.assertEqual(self.recu, [{'tf1plus.login': FICTIF, 'tf1plus.password': MDP}])
+        self.assertFalse(any(x in ligne for ligne in xbmc.journal for x in (FICTIF, 'Mdp-fictif', self.s.jeton, T.b64(self.s.cle))))
         self.assertTrue(self.s.fin.wait(5))
         self.assertEqual(self.requete(self.s.jeton)[0], 410)   # plus rien après la saisie
 
@@ -166,9 +261,9 @@ class Serveur(unittest.TestCase):
         self.assertEqual(self.requete(self.s.jeton)[0], 200)
 
     def test_requetes_non_conformes_refusees(self):
-        self.assertEqual(self.requete(self.s.jeton, b'x' * (T.CORPS_MAX + 1), FORMULAIRE)[0], 400)            # trop grosse
-        self.assertEqual(self.requete(self.s.jeton, corps(**{'tf1plus.login': FICTIF}),
-                                      {'Content-Type': 'application/json'})[0], 400)                          # pas un formulaire
+        self.assertEqual(self.requete(self.s.jeton, b'x' * (T.CORPS_MAX + 1), JSON_)[0], 400)            # trop grosse
+        self.assertEqual(self.requete(self.s.jeton, corps(self.s, {'tf1plus.login': FICTIF}),
+                                      {'Content-Type': 'application/x-www-form-urlencoded'})[0], 400)   # pas le message de la page
         self.assertEqual(self.requete(self.s.jeton, methode='PUT', donnees=b'x')[0], 405)
         self.assertEqual(self.recu, [])
         self.assertEqual(self.s.refus, 2)
@@ -253,7 +348,7 @@ class Saisie(unittest.TestCase):
 
     def saisir(self):
         debut = time.time()
-        T.saisir('Titre', 'Consigne', 'Geste', lambda: [('TF1+', 'tf1plus.login', False)],
+        T.saisir('Titre', 'Consigne', 'Geste', lambda: [('TF1+', 'tf1plus', False)],
                  lambda champs: self.recu.append(champs) or 'Enregistré')
         return time.time() - debut
 
@@ -271,11 +366,14 @@ class Saisie(unittest.TestCase):
     def test_validation_puis_arret(self):
         def pendant(fenetre):
             adresse = self.adresse = self.adresse_affichee()
-            urllib.request.urlopen(urllib.request.Request(adresse, corps(**{'tf1plus.login': FICTIF}), FORMULAIRE), timeout=5).read()
+            page, cle = adresse.split('#')                       # la clé ne part jamais sur le réseau
+            jeton = page.rsplit('/', 1)[1]
+            message = chiffrer(T.deb64(cle), jeton, json.dumps({'tf1plus.login': FICTIF, 'tf1plus.password': MDP}))
+            urllib.request.urlopen(urllib.request.Request(page, message, JSON_), timeout=5).read()
         Fenetre.pendant = pendant
         self.assertLess(self.saisir(), 5)
-        self.assertEqual(self.recu, [{'tf1plus.login': FICTIF}])
-        self.assertIn('ni chiffrée ni authentifiée', self.questions[0])   # avertissement avant d'ouvrir quoi que ce soit
+        self.assertEqual(self.recu, [{'tf1plus.login': FICTIF, 'tf1plus.password': MDP}])
+        self.assertIn('réseau Wi-Fi de confiance', self.questions[0])   # avertissement avant d'ouvrir quoi que ce soit
         self.arrete(self.adresse)
 
     def test_annulation_par_retour(self):

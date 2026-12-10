@@ -1,6 +1,18 @@
 # Saisie par téléphone : solutions étudiées (lots 2 à 5, 2.0.1)
 
-## Décision 2.0.1 (10/12/2026) : rétablie pour les adresses, sans cryptographie écrite à la main
+## Décision 2.0.1 bis (10/12/2026, éditeur) : identifiants complets, chiffrement du lot 2 repris
+
+Après validation du rapport 2.0.1, l'éditeur demande la saisie complète (adresses et mots de passe), sans mot de
+passe en clair, en réutilisant l'ancienne implémentation et sans nouvelle refonte de sécurité ; il accepte les
+risques résiduels sur un réseau local de confiance. Seule implémentation passée qui ne transmet rien en clair : celle
+du lot 2 (`telephone.js` : SHA-256 et HMAC écrits en JavaScript, clé dans le fragment de l'adresse, flux
+SHA-256(clé ‖ nonce ‖ compteur), puis HMAC-SHA256). Elle est reprise **à l'octet près** (empreinte figée par un
+test) sur le serveur de la 2.0.1, qui garde ses protections (jeton, 5 min, une saisie, arrêt automatique, validation,
+réseau privé, rien dans le journal). Construction maison, non auditée : elle protège de l'écoute du Wi-Fi, pas d'un
+appareil du même réseau qui modifierait la page servie (Kodi n'est pas authentifié). Ce n'est pas l'équivalent de
+HTTPS, et l'avertissement le dit.
+
+## Décision 2.0.1 (10/12/2026) : rétablie pour les adresses, sans cryptographie écrite à la main (remplacée ci-dessus)
 
 À la demande de l'éditeur, la saisie des **adresses** (identifiants) Catch-up TV depuis un téléphone revient, à partir
 du code du lot 3 (`dp/telephone.py`), avec ces différences : plus de chiffrement ni de signature en JavaScript (une

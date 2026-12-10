@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Saisie depuis un téléphone du même réseau local : les adresses (identifiants) des comptes Catch-up TV, jamais les
-mots de passe. Lancée seulement à la demande (« Mes identifiants Catch-up TV »), jamais au démarrage.
+"""Saisie depuis un téléphone du même réseau local : identifiants des comptes Catch-up TV (adresses et mots de passe).
+Lancée seulement à la demande (« Mes identifiants Catch-up TV »), jamais au démarrage.
 
 Sécurité (voir v2/ETUDE-SAISIE-TELEPHONE.md) :
 - serveur lancé seulement pendant la fenêtre de saisie, arrêté dès la saisie enregistrée, à la fermeture (Retour), à
@@ -9,11 +9,18 @@ Sécurité (voir v2/ETUDE-SAISIE-TELEPHONE.md) :
 - écoute sur l'adresse du réseau local seulement (adresse privée exigée), aucun port ouvert sur la box ;
 - requêtes bornées (CORPS_MAX), délai de lecture et durée par connexion, connexions simultanées bornées ;
 - champs attendus seulement, valeurs contrôlées ; rien de la saisie ni des adresses n'est journalisé ni conservé.
-Limite : HTTP simple, sans chiffrement ni authentification de Kodi. Un appareil malveillant du même réseau peut lire
-ou modifier ce qui passe : à utiliser seulement sur un réseau de confiance. C'est pourquoi aucun mot de passe ne
-transite ainsi."""
+- la saisie est chiffrée et signée dans le navigateur (resources/telephone.js, reprise telle quelle de la 2.0 lot 2)
+  avec une clé de session placée dans le fragment de l'adresse du QR code (#…), que le navigateur n'envoie jamais :
+  aucun mot de passe ne passe en clair sur le Wi-Fi.
+Limite : la page elle-même est servie en HTTP et Kodi n'est pas authentifié. Le chiffrement protège de l'écoute du
+réseau, PAS d'un appareil malveillant du même réseau qui modifierait la page servie : ce n'est pas l'équivalent de
+HTTPS. À utiliser seulement sur un réseau de confiance (accepté par l'éditeur le 10/12/2026)."""
+import base64
+import hashlib
+import hmac
 import html
 import ipaddress
+import json
 import os
 import secrets
 import struct
@@ -21,27 +28,48 @@ import threading
 import unicodedata
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qsl
 
 from dp import constantes as C
 from dp import kodi
 
 DUREE_MAX = 300
 ESSAIS_MAX = 5
-CORPS_MAX = 4 * 1024
+CORPS_MAX = 8 * 1024
+TAILLE_CLAIRE = 4096       # saisie complétée à cette taille : la longueur des mots de passe ne se devine pas
 DELAI_CONNEXION = 10
 DUREE_CONNEXION = 30      # durée totale d'une connexion, quoi qu'elle envoie
 CONNEXIONS_MAX = 4
 CHAMP_MAX = 200
 PORTS = range(8765, 8771)
+JS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'telephone.js')
 # Réseaux privés (RFC 1918) et adresses locales automatiques : jamais une adresse publique.
 RESEAUX_LOCAUX = tuple(ipaddress.ip_network(r) for r in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16'))
-AVERTISSEMENT = ("À utiliser seulement sur ton réseau Wi-Fi de confiance (maison) : la page n'est ni chiffrée ni "
-                 "authentifiée, un appareil du même réseau pourrait la lire ou la modifier.")
+AVERTISSEMENT = ("À utiliser seulement sur ton réseau Wi-Fi de confiance (maison) : la saisie est chiffrée par le "
+                 "téléphone, mais la page n'est pas protégée comme un site HTTPS et Kodi n'est pas authentifié. Un "
+                 "appareil malveillant du même réseau pourrait modifier la page.")
 
 
 class Refus(Exception):
     pass
+
+
+def b64(octets):
+    return base64.urlsafe_b64encode(octets).decode('ascii').rstrip('=')
+
+
+def deb64(texte):
+    texte = str(texte).replace('+', '-').replace('/', '_')
+    return base64.urlsafe_b64decode(texte + '=' * (-len(texte) % 4))
+
+
+def deriver(cle):
+    return (hmac.new(cle, b'dp2-chiffrement', hashlib.sha256).digest(),
+            hmac.new(cle, b'dp2-signature', hashlib.sha256).digest())
+
+
+def flux(cle_chiffrement, nonce, taille):
+    blocs = (hashlib.sha256(cle_chiffrement + nonce + struct.pack('>I', i)).digest() for i in range((taille + 31) // 32))
+    return b''.join(blocs)[:taille]
 
 
 def adresse_locale(ip):
@@ -52,6 +80,11 @@ def adresse_locale(ip):
     return adresse.version == 4 and any(adresse in reseau for reseau in RESEAUX_LOCAUX)
 
 
+def lisible(valeur):
+    """Mot de passe : tout caractère imprimable (crochets compris), aucun caractère de contrôle ou invisible."""
+    return not any(unicodedata.category(c)[0] == 'C' or unicodedata.category(c) in ('Zl', 'Zp') for c in valeur)
+
+
 def conforme(valeur):
     """Texte simple : ni caractère de contrôle ou invisible (catégories C*, séparateurs de ligne), ni balise de mise
     en forme de Kodi ([COLOR], [CR]…), qui s'afficherait ensuite dans les listes."""
@@ -60,10 +93,11 @@ def conforme(valeur):
 
 
 class Session(object):
-    """Une session de saisie : jeton, champs attendus, essais refusés, saisie unique."""
+    """Une session de saisie : jeton, clé de chiffrement, champs attendus, essais refusés, saisie unique."""
 
     def __init__(self, enregistrer, champs_attendus):
         self.jeton = secrets.token_urlsafe(16)
+        self.cle = secrets.token_bytes(32)
         self.enregistrer = enregistrer
         self.attendus = frozenset(champs_attendus)
         self.refus = 0
@@ -79,20 +113,46 @@ class Session(object):
                 self.fin.set()
         raise Refus(raison)
 
-    def lire(self, corps):
-        """Corps du formulaire -> {champ: valeur}. Lève Refus (et compte l'essai) au moindre défaut."""
+    def dechiffrer(self, corps):
+        """Message chiffré et signé par la page -> texte clair. Lève Refus (et compte l'essai) au moindre défaut."""
         try:
-            paires = parse_qsl(corps.decode('utf-8'), keep_blank_values=True, strict_parsing=True,
-                               max_num_fields=len(self.attendus))
-        except (UnicodeDecodeError, ValueError):
+            message = json.loads(corps)
+            if message.get('v') != 1:
+                raise ValueError('version')
+            nonce, chiffre, signe = deb64(message['n']), deb64(message['c']), deb64(message['t'])
+            if len(nonce) != 16 or len(chiffre) != TAILLE_CLAIRE or len(signe) != 32:
+                raise ValueError('tailles')
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            self.refuser('message illisible')
+        kc, ks = deriver(self.cle)
+        attendu = hmac.new(ks, b'v1|' + self.jeton.encode('ascii') + b'|' + nonce + chiffre, hashlib.sha256).digest()
+        if not hmac.compare_digest(attendu, signe):
+            self.refuser('signature fausse')
+        return bytes(a ^ b for a, b in zip(chiffre, flux(kc, nonce, TAILLE_CLAIRE)))
+
+    def lire(self, corps):
+        """Corps envoyé par la page -> {champ: valeur} contrôlé. Lève Refus (et compte l'essai) au moindre défaut."""
+        clair = self.dechiffrer(corps)
+        try:
+            champs = json.loads(clair.decode('utf-8').rstrip(' '))
+            if not isinstance(champs, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
             self.refuser('saisie illisible')
-        champs = {}
-        for cle, valeur in paires:
-            valeur = valeur.strip()
-            if cle not in self.attendus or cle in champs or len(valeur) > CHAMP_MAX or not conforme(valeur):
+        propres = {}
+        for cle, valeur in champs.items():
+            if cle not in self.attendus or not isinstance(valeur, str) or len(valeur) > CHAMP_MAX:
                 self.refuser('saisie non conforme')
-            champs[cle] = valeur
-        return champs
+            if cle.endswith('.password'):
+                if not lisible(valeur):
+                    self.refuser('saisie non conforme')
+                propres[cle] = valeur   # un mot de passe n'est jamais retouché (espaces compris)
+            else:
+                valeur = valeur.strip()
+                if not conforme(valeur):
+                    self.refuser('saisie non conforme')
+                propres[cle] = valeur
+        return propres
 
     def recevoir(self, corps):
         champs = self.lire(corps)
@@ -124,7 +184,7 @@ legend{font-weight:700;padding:0 6px}label{display:block;font-size:14px;color:#a
 input{width:100%%;box-sizing:border-box;font:inherit;padding:10px;border-radius:8px;border:1px solid #4a4666;background:#1d1b29;color:inherit}
 button{width:100%%;font:inherit;font-weight:700;padding:14px;border:0;border-radius:10px;background:#7b5cf0;color:#fff}
 .avert{border:1px solid #6b5a1e;background:#2b2612;color:#e9dca8;border-radius:10px;padding:10px}
-.ok{background:#17402a;color:#f0eef8;border-radius:10px;padding:14px}.non{background:#4a1d24;color:#f0eef8;border-radius:10px;padding:14px}</style></head><body>
+#etat{display:none;margin-bottom:18px}.ok{background:#17402a;color:#f0eef8;border-radius:10px;padding:14px}.non{background:#4a1d24;color:#f0eef8;border-radius:10px;padding:14px}</style></head><body>
 <h1>%(titre)s</h1>%(corps)s</body></html>"""
 
 
@@ -132,16 +192,50 @@ def page(titre, corps):
     return (PAGE % {'titre': html.escape(titre), 'corps': corps}).encode('utf-8')
 
 
+SCRIPT = """%(js)s
+(function () {
+  var etat = document.getElementById('etat'), f = document.getElementById('f');
+  function dire(t, ok) { etat.textContent = t; etat.className = ok ? 'ok' : 'non'; etat.style.display = 'block'; }
+  var cle = location.hash.slice(1);
+  if (!cle || !window.crypto || !crypto.getRandomValues || !window.TextEncoder || !window.fetch) {
+    dire('Adresse incomplète ou navigateur trop ancien : scanne de nouveau le code affiché par Kodi.', false); f.style.display = 'none'; return;
+  }
+  var bouton = f.querySelector('button');
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (bouton.disabled) return;
+    bouton.disabled = true;
+    var champs = {}, entrees = f.querySelectorAll('input');
+    for (var i = 0; i < entrees.length; i++) if (entrees[i].value) champs[entrees[i].name] = entrees[i].value;
+    var nonce = new Uint8Array(16); crypto.getRandomValues(nonce);
+    var message;
+    try { message = DP.chiffrer(cle, %(jeton)s, JSON.stringify(champs), %(taille)d, nonce); }
+    catch (x) { dire('Saisie trop longue.', false); bouton.disabled = false; return; }
+    fetch(location.pathname, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(message)})
+      .then(function (r) { return r.json(); })
+      .then(function (r) { dire(r.message, r.ok); f.style.display = 'none'; })
+      .catch(function () { dire("Kodi ne répond plus : la page de saisie est peut-être fermée.", false); });
+  });
+})();"""
+
+
 def formulaire(session, titre, consigne, comptes):
-    """comptes : [(libellé, champ, déjà renseigné ?)]. Aucun identifiant n'est renvoyé, seulement « renseigné »."""
+    """comptes : [(libellé, préfixe, déjà renseigné ?)]. Aucun identifiant ni mot de passe n'est renvoyé au téléphone,
+    seulement « déjà renseigné »."""
     champs = ''.join('<fieldset><legend>%s%s</legend><label>Adresse ou identifiant</label>'
-                     '<input name="%s" maxlength="%d" autocapitalize="none" autocomplete="off" placeholder="%s"></fieldset>'
-                     % (html.escape(nom), ' (déjà renseigné)' if renseigne else '', html.escape(champ), CHAMP_MAX,
+                     '<input name="%s.login" maxlength="%d" autocapitalize="none" autocomplete="off" placeholder="%s">'
+                     '<label>Mot de passe</label>'
+                     '<input name="%s.password" type="password" maxlength="%d" autocomplete="new-password" placeholder="%s">'
+                     '</fieldset>'
+                     % (html.escape(nom), ' (déjà renseigné)' if renseigne else '', html.escape(cle), CHAMP_MAX,
+                        'laisser vide pour ne rien changer' if renseigne else '', html.escape(cle), CHAMP_MAX,
                         'laisser vide pour ne rien changer' if renseigne else '')
-                     for nom, champ, renseigne in comptes)
-    return page(titre, '<p>%s</p><p class="avert">%s</p><form method="post" action="/%s" autocomplete="off">%s'
-                       '<button type="submit">Enregistrer</button></form>'
-                % (html.escape(consigne), html.escape(AVERTISSEMENT), session.jeton, champs))
+                     for nom, cle, renseigne in comptes)
+    with open(JS, encoding='utf-8') as source:
+        script = SCRIPT % {'js': source.read(), 'jeton': json.dumps(session.jeton), 'taille': TAILLE_CLAIRE}
+    return page(titre, '<p>%s</p><p class="avert">%s</p><div id="etat"></div><form id="f" autocomplete="off">%s'
+                       '<button type="submit">Enregistrer</button></form><script>%s</script>'
+                % (html.escape(consigne), html.escape(AVERTISSEMENT), champs, script))
 
 
 def fabriquer_serveur(session, contenu_page, adresse_ecoute):
@@ -165,7 +259,8 @@ def fabriquer_serveur(session, contenu_page, adresse_ecoute):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                                     "connect-src 'self'; form-action 'none'; base-uri 'none'")
             self.send_header('Connection', 'close')
             self.end_headers()
             self.wfile.write(corps)
@@ -238,7 +333,7 @@ def fabriquer_serveur(session, contenu_page, adresse_ecoute):
             except ValueError:
                 longueur = -1
             if not 0 < longueur <= CORPS_MAX or (self.headers.get('Content-Type') or '').split(';')[0].strip() \
-                    != 'application/x-www-form-urlencoded':
+                    != 'application/json':
                 try:
                     session.refuser('requête non conforme')
                 except Refus:
@@ -249,7 +344,7 @@ def fabriquer_serveur(session, contenu_page, adresse_ecoute):
                 reussi, message = session.recevoir(self.rfile.read(longueur))
             except Refus as raison:
                 reussi, message = False, 'Saisie refusée (%s). Scanne de nouveau le code affiché par Kodi.' % raison
-            self.envoyer(200, page('DaRk-PrOphEt', '<p class="%s">%s</p>' % ('ok' if reussi else 'non', html.escape(message))))
+            self.envoyer(200, json.dumps({'ok': reussi, 'message': message}).encode('utf-8'), 'application/json')
 
         def do_HEAD(self):
             self.send_error(405)
@@ -303,8 +398,8 @@ def image_qr(texte, fichier, marge=4, pas=8):
 
 def saisir(titre, consigne, geste, comptes, enregistrer):
     """Ouvre la session : adresse et QR code à l'écran, serveur actif tant que la fenêtre est ouverte (au plus
-    DUREE_MAX). comptes() -> [(libellé, champ, déjà renseigné ?)] ; enregistrer(champs) -> message, reçoit la saisie
-    contrôlée (seulement les champs de comptes())."""
+    DUREE_MAX). comptes() -> [(libellé, préfixe, déjà renseigné ?)] ; enregistrer(champs) -> message, reçoit la saisie
+    déchiffrée et contrôlée (seulement <préfixe>.login et <préfixe>.password)."""
     import xbmc
     import xbmcgui
     ip = xbmc.getIPAddress()
@@ -314,12 +409,12 @@ def saisir(titre, consigne, geste, comptes, enregistrer):
         return
     if not kodi.dialog().yesno(C.TITRE, AVERTISSEMENT + "[CR]Continuer ?"):
         return
-    session = Session(enregistrer, [champ for _, champ, _ in comptes()])
+    session = Session(enregistrer, [cle + suffixe for _, cle, _ in comptes() for suffixe in ('.login', '.password')])
     serveur = fabriquer_serveur(session, lambda: formulaire(session, titre, consigne, comptes()), ip)
     if serveur is None:
         kodi.dialog().ok(C.TITRE, "Impossible d'ouvrir la page de saisie sur cet appareil.")
         return
-    adresse = 'http://%s:%d/%s' % (ip, serveur.server_address[1], session.jeton)
+    adresse = 'http://%s:%d/%s#%s' % (ip, serveur.server_address[1], session.jeton, b64(session.cle))
     fil = threading.Thread(target=serveur.serve_forever, kwargs={'poll_interval': 0.2}, daemon=True)
     fil.start()
     fond, qr = os.path.join(C.NOS_DONNEES, 'fond-saisie.png'), os.path.join(C.NOS_DONNEES, 'qr.png')
