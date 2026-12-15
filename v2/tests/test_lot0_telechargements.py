@@ -23,7 +23,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kodi_factice import RACINE, SANDBOX, default as d, manifeste   # noqa: E402
+from kodi_factice import SANDBOX, default as d, manifeste   # noqa: E402
 from dp import mises_a_jour as M   # noqa: E402
 
 SKIN = 'skin.arctic.fuse.3'
@@ -305,33 +305,6 @@ class Validation(Base):
     def test_valide_minimal_accepte(self):
         archive = self.servir(faire_zip(BON))
         self.assertIsNotNone(archive)
-        self.assertEqual(self.messages, [])
-
-    def test_packs_reellement_distribues_acceptes_et_ecrits(self):
-        # Contenu réel : les packs publiés de la 1.17.8 (même structure de réglages d'Arctic Fuse 3), complétés du
-        # manifeste exigé en 2.0. Les packs 2.0 définitifs viendront du générateur du lot 3.
-        packs_1x = os.path.join(os.path.dirname(RACINE), 'packs')
-        for nom in sorted(os.listdir(packs_1x)):
-            if not nom.endswith('.zip'):
-                continue
-            with self.subTest(pack=nom):
-                with zipfile.ZipFile(os.path.join(packs_1x, nom)) as origine:
-                    entrees = {i.filename: origine.read(i) for i in origine.infolist() if not i.is_dir()}
-                Faux.reponses['/' + nom] = faire_zip(entrees)
-                archive = self.obtenir(nom, Faux.reponses['/' + nom])
-                self.assertIsNotNone(archive)
-                cible = tempfile.mkdtemp(dir=SANDBOX)
-                self.assertEqual(d.ecrire_pack(archive, cible), 14)
-                ecrits = {}
-                for chemin, _, fichiers in os.walk(cible):
-                    for fichier in fichiers:
-                        with open(os.path.join(chemin, fichier), 'rb') as source:
-                            ecrits['addon_data/' + os.path.relpath(os.path.join(chemin, fichier), cible).replace(os.sep, '/')] = source.read()
-                for dossier in list(ecrits):
-                    if dossier.startswith('addon_data/script.dark-prophet2/'):
-                        self.fail('reste de transaction : %s' % dossier)
-                self.assertEqual(ecrits, {i.filename: archive.read(i) for i in archive.infolist()
-                                          if not i.is_dir() and i.filename != 'manifeste.json'})
         self.assertEqual(self.messages, [])
 
 

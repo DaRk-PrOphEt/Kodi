@@ -3,14 +3,16 @@
 Ce document décrit comment la 2.x arrive sur un appareil, comment l'éditeur (DaRk-PrOphEt) publie une nouvelle
 version, et ce que la signature protège… ou ne protège pas. Les outils cités sont dans `v2/distribution/`.
 
-## 1. Deux canaux, totalement séparés de la 1.x
+## 1. Canaux
 
-| | 1.x (1.17.8, inchangée) | 2.x |
-|---|---|---|
-| Extensions | `repository.dark-prophet`, `script.dark-prophet` | `repository.dark-prophet2`, `script.dark-prophet2` |
-| Catalogue Kodi | `…/main/repo/zips/` | `https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/depot/zips/` |
-| Page d'installation | `https://dark-prophet.github.io/Kodi/` | `https://dark-prophet.github.io/Kodi/v2/` |
-| Interface (packs) | `packs/` | `v2/packs/af3-<clé>-<version>.zip` + `v2/packs/derniere.json` (signé) |
+La 1.x est abandonnée (fichiers retirés du dépôt avec la 2.0.2 ; elle reste dans l'historique Git).
+
+| | 2.x |
+|---|---|
+| Extensions | `repository.dark-prophet2`, `script.dark-prophet2` |
+| Catalogue Kodi | `https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/depot/zips/` |
+| Page d'installation | `https://dark-prophet.github.io/Kodi/v2/` |
+| Interface (packs) | `v2/packs/af3-<clé>-<version>.zip` + `v2/packs/derniere.json` (signé) |
 
 - **Le script et ses dépendances** passent par le dépôt Kodi : Kodi les met à jour lui-même (mises à jour natives,
   inchangées). Le dépôt 2.x contient aussi, copiés octet pour octet, les dépôts tiers dont le script a besoin
@@ -18,9 +20,6 @@ version, et ce que la signature protège… ou ne protège pas. Les outils cité
 - **L'interface** (pack Arctic Fuse 3) est téléchargée par le script lui-même, seulement si les
   métadonnées signées `derniere.json` l'annoncent, et seulement si l'archive a exactement la taille et l'empreinte
   SHA-256 signées.
-- Le script 2.x **refuse de s'installer** si la 1.x est présente (message : partir d'une installation de Kodi propre) et
-  ne supprime jamais rien de la 1.x. Le catalogue de la 1.x n'annonce aucune extension de la 2.x, et inversement
-  (contrôlé par la CI) : un appareil en 1.17.8 ne reçoit jamais la 2.0.
 
 ### Ordre « script puis interface »
 
@@ -156,9 +155,7 @@ Des métadonnées expirées bloquent l'**installation** d'une interface, jamais 
 ### CI
 
 Elle tourne sur chaque push, chaque **pull request** (avant fusion) et chaque lundi. Sur `main` et sur toute pull
-request vers `main`, elle exige aussi que le script contienne les clés de l'éditeur. La référence d'intégrité de la
-1.17.8 (`reference-1x.json`) est elle-même protégée par son empreinte écrite dans `controles.py` : la changer
-demande deux gestes volontaires, aucun outil ni test ne peut le faire seul.
+request vers `main`, elle exige aussi que le script contienne les clés de l'éditeur.
 
 ## 4. Cache des serveurs de GitHub
 
@@ -171,7 +168,7 @@ deux versions différentes). Si un serveur de GitHub sert déjà le nouveau `der
 pas encore la nouvelle archive, l'appareil reçoit une erreur ou un fichier d'une autre taille : refus propre
 (« relance plus tard »), rien n'est modifié, et l'essai suivant réussit.
 GitHub Pages construit le site avec Jekyll : aucun fichier de `v2/` ne doit commencer par `_` ni contenir de
-balise Liquid (la CI le contrôle), sinon la construction échoue… y compris la page de la 1.x.
+balise Liquid (la CI le contrôle), sinon la construction échoue.
 
 ## 5. Anti-retour arrière
 

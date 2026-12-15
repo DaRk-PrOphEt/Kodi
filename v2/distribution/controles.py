@@ -2,16 +2,13 @@
 # -*- coding: utf-8 -*-
 """Contrôles de la CI qui ne sont pas des tests unitaires (sans réseau, sans secret) :
 
-  1. isolation : tout fichier suivi hors de v2/ (la 1.x publiée) est identique à la référence de la 1.17.8
-     (v2/distribution/reference-1x.json) ; seul .github/workflows/v2.yml peut s'y ajouter ;
-  2. catalogues : la 1.x n'annonce aucune extension de la 2.x, la 2.x aucune de la 1.x ;
-  3. secrets et fichiers interdits : clés privées, jetons, fichiers de clés, caches Python, dans tout fichier suivi ;
-  4. GitHub Pages : aucun fichier .md ou .html de v2/ ne contient de balise Liquid ({{ ou {%), qui ferait échouer
-     la construction du site… donc aussi la page d'installation de la 1.x ;
-  5. clés du script : aucune clé de test ; versions lisibles et cohérentes (script, packs, dépôt).
+  1. catalogue : le dépôt Kodi de la 2.x annonce le script et le dépôt ;
+  2. secrets et fichiers interdits : clés privées, jetons, fichiers de clés, caches Python, dans tout fichier suivi ;
+  3. GitHub Pages : aucun fichier .md ou .html ne contient de balise Liquid ({{ ou {%), qui ferait échouer
+     la construction du site, donc la page d'installation ;
+  4. clés du script : aucune clé de test ; versions lisibles et cohérentes (script, packs, dépôt).
 
     python3 v2/distribution/controles.py
-    python3 v2/distribution/controles.py --nouvelle-reference <commit>   (geste volontaire : la 1.x a changé)
 """
 import hashlib
 import json
@@ -23,11 +20,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import commun as K  # noqa: E402
 
-REFERENCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reference-1x.json')
-AJOUTS_AUTORISES = {'.github/workflows/v2.yml'}
-# Empreinte de reference-1x.json (1.17.8, commit bcf9562) : changer la référence demande DEUX gestes volontaires
-# (--nouvelle-reference, puis recopier ici l'empreinte affichée) ; un outil ou un test ne peut pas la changer seul.
-REFERENCE_SHA256 = '5907e9ead5af1ea5915027eebaf0f7e5e245927f4db564098a84341c49cc13a6'
 SECRETS = [
     (re.compile(rb'-----BEGIN (?:ENCRYPTED |RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----'), 'clé privée'),
     (re.compile(rb'\bgh[pousr]_[A-Za-z0-9]{36,}'), 'jeton GitHub'),
@@ -49,44 +41,10 @@ def suivis():
     return [f for f in git('ls-files', '-z').decode('utf-8').split('\0') if f]
 
 
-def empreinte(chemin):
-    with open(os.path.join(K.RACINE, chemin), 'rb') as source:
-        return hashlib.sha256(source.read()).hexdigest()
-
-
-def nouvelle_reference(commit):
-    fichiers = [f for f in git('ls-tree', '-r', '-z', '--name-only', commit).decode('utf-8').split('\0') if f and not f.startswith('v2/')]
-    reference = {f: hashlib.sha256(git('show', '%s:%s' % (commit, f))).hexdigest() for f in fichiers}
-    with open(REFERENCE, 'wb') as sortie:
-        sortie.write(K.json_stable({'commit': git('rev-parse', commit).decode().strip(), 'fichiers': reference}))
-    return len(reference)
-
-
-def isolation(fichiers):
-    with open(REFERENCE, 'rb') as source:
-        octets = source.read()
-    if hashlib.sha256(octets).hexdigest() != REFERENCE_SHA256:
-        return ['reference-1x.json modifiée (empreinte différente de REFERENCE_SHA256)']
-    reference = json.loads(octets)['fichiers']
-    hors_v2 = {f for f in fichiers if not f.startswith('v2/')}
-    erreurs = ['1.x : fichier ajouté hors de v2/ : %s' % f for f in sorted(hors_v2 - set(reference) - AJOUTS_AUTORISES)]
-    erreurs += ['1.x : fichier supprimé : %s' % f for f in sorted(set(reference) - hors_v2)]
-    erreurs += ['1.x : fichier modifié : %s' % f for f in sorted(hors_v2 & set(reference)) if empreinte(f) != reference[f]]
-    return erreurs
-
-
-def catalogues():
-    erreurs = []
-    with open(os.path.join(K.RACINE, 'repo', 'zips', 'addons.xml'), encoding='utf-8') as source:
-        if 'dark-prophet2' in source.read():
-            erreurs.append('le catalogue de la 1.x annonce une extension de la 2.x')
+def catalogue():
     with open(os.path.join(K.ZIPS, 'addons.xml'), encoding='utf-8') as source:
         ids = set(re.findall(r'<addon[^>]*\sid="([^"]+)"', source.read()))
-    if ids & set(K.IDS_1X):
-        erreurs.append('le catalogue de la 2.x annonce la 1.x : %s' % sorted(ids & set(K.IDS_1X)))
-    if not {K.ID_SCRIPT, K.ID_DEPOT} <= ids:
-        erreurs.append('catalogue de la 2.x incomplet : %s' % sorted(ids))
-    return erreurs
+    return [] if {K.ID_SCRIPT, K.ID_DEPOT} <= ids else ['catalogue de la 2.x incomplet : %s' % sorted(ids)]
 
 
 def tiers_verifies():
@@ -124,7 +82,7 @@ def secrets(fichiers):
 
 def liquide(fichiers):
     return ['balise Liquid (GitHub Pages) dans %s' % f for f in fichiers
-            if f.startswith('v2/') and f.endswith(('.md', '.html'))
+            if f.endswith(('.md', '.html'))
             and re.search(r'\{\{|\{%', open(os.path.join(K.RACINE, f), encoding='utf-8').read())]
 
 
@@ -145,12 +103,8 @@ def versions():
 
 
 def principal(arguments):
-    if arguments[:1] == ['--nouvelle-reference'] and len(arguments) == 2:
-        print('référence de la 1.x : %d fichiers' % nouvelle_reference(arguments[1]))
-        print('Recopier dans REFERENCE_SHA256 (controles.py) : %s' % K.sha256(REFERENCE))
-        return 0
     fichiers = suivis()
-    erreurs = isolation(fichiers) + catalogues() + secrets(fichiers) + liquide(fichiers) + versions()
+    erreurs = catalogue() + secrets(fichiers) + liquide(fichiers) + versions()
     for erreur in erreurs:
         print('ÉCHEC : %s' % erreur)
     print('contrôles : %d fichiers suivis, %s' % (len(fichiers), 'OK' if not erreurs else '%d échec(s)' % len(erreurs)))

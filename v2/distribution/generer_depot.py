@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Fabrique le dépôt Kodi de la 2.x, totalement séparé de celui de la 1.x (autres identifiants, autre catalogue,
-autre adresse) :
+"""Fabrique le dépôt Kodi de la 2.x :
 
     python3 v2/distribution/generer_depot.py               fabrique v2/depot/zips/, v2/repository.dark-prophet2-<v>.zip
                                                             et v2/index.html (adresse : https://dark-prophet.github.io/Kodi/v2/)
@@ -118,8 +117,8 @@ def fabriquer(sortie, script, adresse, publication=False, autoriser_cles_test=Fa
                         f.write(archive.read(info['id'] + '/' + image))
 
     ids = [f.get('id') for f in fiches]
-    if len(set(ids)) != len(ids) or set(ids) & set(K.IDS_1X):
-        raise K.Erreur('catalogue : identifiants en double ou de la 1.x (%s)' % ids)
+    if len(set(ids)) != len(ids):
+        raise K.Erreur('catalogue : identifiants en double (%s)' % ids)
     catalogue = ElementTree.Element('addons')
     for f in sorted(fiches, key=lambda f: f.get('id')):
         catalogue.append(f)

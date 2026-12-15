@@ -1,9 +1,7 @@
 # DaRk-PrOphEt 2.x — architecture du script
 
-Extension `script.dark-prophet2` (nouvel identifiant : aucune mise à jour possible depuis ou vers la 1.x,
-même si l'utilisateur retire un dépôt ; la 2.0 ne s'installe que sur un Kodi propre). Cible : Kodi 21.3 Omega
-avec Arctic Fuse 3. Un seul profil Kodi. Le catalogue 1.x (`repo/`, `packs/`, `tests/` à la racine) est gelé
-à la 1.17.8 et n'est jamais modifié par la 2.0.
+Extension `script.dark-prophet2`, installée sur un Kodi propre. Cible : Kodi 21.3 Omega avec Arctic Fuse 3. Un
+seul profil Kodi. La 1.x est abandonnée : ses fichiers ont été retirés du dépôt (2.0.2), l'historique Git les garde.
 
 ## Arborescence
 

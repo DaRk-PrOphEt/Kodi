@@ -18,8 +18,6 @@ PACKS = os.path.join(V2, 'packs')
 METADONNEES = os.path.join(PACKS, 'derniere.json')
 ID_SCRIPT = 'script.dark-prophet2'
 ID_DEPOT = 'repository.dark-prophet2'
-# La 1.x : jamais dans le catalogue de la 2.x (et inversement, contrôlé par la CI).
-IDS_1X = ('script.dark-prophet', 'repository.dark-prophet')
 ADRESSE = 'https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/depot/zips/'
 DATE_ZIP = (2020, 1, 1, 0, 0, 0)
 IGNORES = {'.git', '.DS_Store', 'thumbs.db', '__pycache__'}

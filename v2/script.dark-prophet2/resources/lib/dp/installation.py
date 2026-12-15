@@ -77,13 +77,6 @@ def reparer():
                            "installées ; tes comptes, favoris et reprises ne sont pas touchés.")
 
 
-def ancienne_version():
-    """La 1.x (script ou dépôt) encore installée, même désactivée (Addons.GetAddonDetails la voit) : la 2.x ne
-    s'installe pas à côté, et ne la supprime jamais."""
-    return [addon_id for addon_id in C.ANCIENNE_VERSION
-            if kodi.installe(addon_id) or (kodi.rpc('Addons.GetAddonDetails', {'addonid': addon_id}) or {}).get('addon')]
-
-
 def mettre_a_jour():
     """Nouvelle interface publiée : même parcours (une 2.0.0 passe à la version unique)."""
     formule = formules.retenue()
@@ -168,11 +161,6 @@ def installer(question=None, garder_reglages=False):
     Kodi et des extensions déjà en service restent ; seules les extensions ajoutées reçoivent les nôtres."""
     if lecture_en_cours():
         kodi.dialog().ok(C.TITRE, "Une lecture est en cours : arrête-la d'abord, puis relance. Rien n'a été modifié.")
-        return
-    if ancienne_version():
-        kodi.dialog().ok(C.TITRE, "L'ancienne version de DaRk-PrOphEt (1.x) est installée sur ce Kodi. La 2.0 s'installe "
-                                  "sur une installation de Kodi propre (Kodi désinstallé puis réinstallé, ou ses données "
-                                  "effacées) : rien n'a été modifié, et rien de l'ancienne version n'est supprimé.")
         return
     actuelle = formules.retenue()
     formule = formules.UNIQUE

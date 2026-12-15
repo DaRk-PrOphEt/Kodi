@@ -230,20 +230,6 @@ class Parcours(unittest.TestCase):
         self.assertIsNone(d.retenue())
         self.assertIn("Rien n'a été modifié", self.messages[-1])
 
-    def test_ancienne_version_installee_refus_sans_rien_toucher(self):
-        self.presentes = {'script.dark-prophet'}
-        d.installer()
-        self.assertEqual(self.journal, [])
-        self.assertIn('installation de Kodi propre', self.messages[-1])
-        self.assertIn("rien de l'ancienne version n'est supprimé", self.messages[-1])
-
-    def test_ancienne_version_desactivee_vue_aussi(self):
-        """1.x désactivée : kodi.installe (System.AddonIsEnabled) ne la voit pas, JSON-RPC si ; refus quand même."""
-        d.rpc = lambda methode, params=None: {'addon': {'enabled': False}} if (params or {}).get('addonid') == 'repository.dark-prophet' else {}
-        d.installer()
-        self.assertEqual(self.journal, [])
-        self.assertIn('installation de Kodi propre', self.messages[-1])
-
     def test_dependance_bloquee_apres_installation_interface_intacte(self):
         contenu = dict(CONTENU, bloques=[{'id': d.SKIN, 'versions': ['3.6.2'], 'jusqu_au': '2099-01-01', 'raison': 'test'}])
         d.obtenir_pack = lambda version: ('ARCHIVE', {}, contenu)
