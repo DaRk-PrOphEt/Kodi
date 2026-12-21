@@ -595,15 +595,24 @@ class ArrierePlan(Base):
         etat = V.lire_verification()
         self.assertIn('tentative', etat)
         self.assertNotIn('reussie', etat)
+        self.assertEqual(etat['resultat'], 'reseau')
         # une seule tentative, la suivante dans un jour (pas de boucle)
         self.assertEqual(xbmc.commandes, ['AlarmClock(dark-prophet2-maj,RunScript(script.dark-prophet2,maj_auto,0),1440,silent)'])
         self.assertFalse(V.due(etat, etat['tentative'] + 3600, '2.0.1'))
+
+    def test_resultat_verification_remplace_apres_retablissement(self):
+        self.assertEqual(self.lancer(), [])
+        self.assertEqual(V.lire_verification()['resultat'], 'http')
+        self.publier()
+        self.lancer()
+        self.assertEqual(V.lire_verification()['resultat'], 'ok')
 
     def test_signature_invalide_rien_n_est_propose(self):
         self.publier(version_full={'version': '2.0.2'}, noms=('test-inconnue',))
         self.marqueur('2.0.1')
         self.assertEqual(self.lancer(), [])
         self.assertIsNone(M.disponible(d.UNIQUE))
+        self.assertEqual(V.lire_verification()['resultat'], 'signature')
 
 
 class ClesDeProduction(unittest.TestCase):

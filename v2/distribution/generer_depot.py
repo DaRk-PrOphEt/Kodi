@@ -166,6 +166,8 @@ def installer(neuf):
             versions = sorted((f for f in os.listdir(dossier) if f.endswith('.zip')),
                               key=lambda f: K.version(f[len(addon_id) + 1:-4]) or (0,))
             for nom in versions[:-GARDER]:
+                if addon_id == K.ID_SCRIPT and nom == K.ID_SCRIPT + '-2.0.0.zip':
+                    continue  # Archive de référence du test de compatibilité ZIP_200.
                 os.remove(os.path.join(dossier, nom))
     finally:
         shutil.rmtree(garde)

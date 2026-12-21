@@ -5,6 +5,7 @@ application interrompue au lancement de l'assistant et au démarrage de Kodi."""
 import os
 import shutil
 import zipfile
+from xml.etree import ElementTree
 
 import xbmc
 
@@ -17,7 +18,48 @@ from dp import transactions
 from dp import verrou
 
 
-def ecrire_pack(archive, racine, formule=None, version_script=None):
+def _contraste_203(chemin, reglages_pack, precedente):
+    """Les trois réglages de sélection forment un ensemble. Depuis la 2.0.2, eux seuls changent."""
+    try:
+        with open(chemin, 'rb') as source:
+            donnees = source.read(C.PACK_MAX_ENTREE + 1)
+    except FileNotFoundError:
+        return reglages_pack
+    if len(donnees) > C.PACK_MAX_ENTREE:
+        raise OSError("Réglages AF3 trop volumineux")
+    try:
+        actuel = ElementTree.fromstring(donnees)
+    except (ElementTree.ParseError, ValueError, LookupError) as erreur:
+        raise OSError("Réglages AF3 illisibles") from erreur
+    if actuel.tag != 'settings':
+        raise OSError("Réglages AF3 invalides")
+    origine = {'focuscolor.name': '', 'outlinedfocusedstyle': 'false', 'revertselectedtext': 'false'}
+    valeurs = {e.get('id', '').lower(): (e.text or '').strip().lower() for e in actuel.findall('setting')}
+    personnalise = any(valeurs.get(cle, valeur) != valeur for cle, valeur in origine.items())
+    if precedente in ((2, 0, 1), (2, 0, 2)):
+        # Depuis la 2.0.1, seule la recherche a changé avant le nouveau contraste.
+        remplacer = set() if personnalise else set(origine)
+        if precedente == (2, 0, 1):
+            remplacer.add('homeswitcher.disablesearch')
+        if not remplacer:
+            return donnees
+        cible, source_xml = actuel, ElementTree.fromstring(reglages_pack)
+    else:
+        # Les anciennes formules nécessitent les réglages de l'interface unique.
+        if not personnalise:
+            return reglages_pack
+        remplacer = set(origine)
+        cible, source_xml = ElementTree.fromstring(reglages_pack), actuel
+    for e in cible.findall('setting'):
+        if e.get('id', '').lower() in remplacer:
+            cible.remove(e)
+    for e in source_xml.findall('setting'):
+        if e.get('id', '').lower() in remplacer:
+            cible.append(e)
+    return ElementTree.tostring(cible, encoding='utf-8')
+
+
+def ecrire_pack(archive, racine, formule=None, version_script=None, precedente=None):
     """Remplace les réglages d'habillage de `racine` par ceux du pack (voir transactions.remplacer_dossiers).
     Renvoie le nombre de fichiers écrits ; lève PackNonApplique si rien n'a été changé."""
     try:
@@ -30,16 +72,24 @@ def ecrire_pack(archive, racine, formule=None, version_script=None):
     membres = [(info, os.path.relpath(cible, racine).replace(os.sep, '/'))
                for info, cible in archives.membres_autorises(archive, racine)]
 
+    attendu = {relatif: info.file_size for info, relatif in membres}
+
     def preparer(nouveau):
         for info, relatif in membres:
             cible = os.path.join(nouveau, *relatif.split('/'))
             os.makedirs(os.path.dirname(cible), exist_ok=True)
             with archive.open(info) as source, open(cible, 'wb') as sortie:
-                shutil.copyfileobj(source, sortie)
+                if precedente and relatif == C.SKIN + '/settings.xml':
+                    # Fusion dans la zone de préparation, après reprise et avant la bascule atomique.
+                    xml = _contraste_203(os.path.join(racine, C.SKIN, 'settings.xml'), source.read(), precedente)
+                    attendu[relatif] = len(xml)
+                    sortie.write(xml)
+                else:
+                    shutil.copyfileobj(source, sortie)
                 sortie.flush()
                 os.fsync(sortie.fileno())
 
-    transactions.remplacer_dossiers(racine, preparer, {relatif: info.file_size for info, relatif in membres})
+    transactions.remplacer_dossiers(racine, preparer, attendu)
     return len(membres)
 
 
@@ -56,12 +106,12 @@ def hors_de_l_habillage(action):
     return actif
 
 
-def appliquer_ici(archive, formule, version_script, apres=None):
+def appliquer_ici(archive, formule, version_script, apres=None, precedente=None):
     """Applique un pack de `formule` au profil et active l'habillage. apres() : à faire hors de l'habillage
     une fois le pack écrit (fond d'écran…)."""
     def appliquer():
         sauvegardes.sauvegarder_actuel()
-        kodi.log('%s fichiers écrits' % ecrire_pack(archive, C.ADDON_DATA, formule.cle, version_script))
+        kodi.log('%s fichiers écrits' % ecrire_pack(archive, C.ADDON_DATA, formule.cle, version_script, precedente))
         if apres:
             apres()
 

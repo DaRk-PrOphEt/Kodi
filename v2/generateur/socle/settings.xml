@@ -28,6 +28,7 @@
     <setting id="contextmenu.disableartwork" type="bool">false</setting>
     <setting id="osd.ondown.disablepvrosdguide" type="bool">false</setting>
     <setting id="infotags.enableaudiochannels" type="bool">false</setting>
+    <setting id="outlinedfocusedstyle" type="bool">false</setting>
     <setting id="revertselectedtext" type="bool">false</setting>
     <setting id="textboxes.disablefakebox" type="bool">false</setting>
     <setting id="seasonaltheme.disableloop" type="bool">false</setting>

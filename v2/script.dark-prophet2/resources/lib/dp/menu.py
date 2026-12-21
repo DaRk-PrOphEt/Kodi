@@ -28,6 +28,7 @@ def entrees(ecarts=(), nouvelle=None, manquantes=()):
         if C.FONDS:
             lignes.append(("Changer le fond d'écran", 'interface', 'changer_fond'))
     lignes += [('Mes identifiants Catch-up TV', 'catchup', 'identifiants'),
+               ('Diagnostic', 'diagnostic', 'afficher'),
                ('Nettoyer Kodi', 'stockage', 'nettoyer'),
                ('Réinitialiser les réglages', 'installation', 'reinitialiser')]
     return lignes

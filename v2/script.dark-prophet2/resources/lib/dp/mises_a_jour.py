@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import time
 import zipfile
 from http.client import HTTPException
@@ -51,7 +52,20 @@ REPORTS_MAX = 4
 
 
 class Refus(Exception):
-    """Mise à jour refusée avant toute modification ; le message s'adresse à l'utilisateur."""
+    """Le message est destiné à l'utilisateur. Seul le code est retenu pour le diagnostic."""
+
+    def __init__(self, message, code='refus'):
+        super().__init__(message)
+        self.code = code
+
+
+def _erreur_reseau(erreur, message):
+    cause = erreur.reason if isinstance(erreur, URLError) else erreur
+    if isinstance(cause, socket.gaierror):
+        return Refus("Nom du serveur introuvable. Vérifie la connexion et le DNS.", 'dns')
+    if isinstance(cause, TimeoutError):
+        return Refus("Le serveur n’a pas répondu à temps. Vérifie la connexion puis réessaie.", 'delai')
+    return Refus(message, 'reseau')
 
 
 # ---------------------------------------------------------------- contenu signé
@@ -136,14 +150,14 @@ def accepter(fichier, cles=None, aujourdhui=None):
     try:
         contenu, charge, valides = signature.ouvrir(fichier, cles, revoquees)
     except signature.Refus as erreur:
-        raise Refus('Mise à jour refusée : %s.' % erreur)
+        raise Refus('Mise à jour refusée : %s.' % erreur, 'signature')
     valider(contenu)
     empreinte = hashlib.sha256(charge).hexdigest()
     plancher = max(etat['numero'], C.NUMERO_MIN)
     if etat['numero'] <= contenu['numero'] < C.NUMERO_MIN:
         # Publication d'avant ce script, encore servie par un cache de GitHub (quelques minutes après une publication).
         raise Refus("Les informations de mise à jour ne sont pas encore à jour sur le serveur. Réessaie dans quelques "
-                    "minutes.")
+                    "minutes.", 'ancienne')
     if contenu['numero'] < plancher:
         raise Refus('Mise à jour refusée : publication plus ancienne que celle déjà acceptée (%d < %d).'
                     % (contenu['numero'], plancher))
@@ -156,7 +170,7 @@ def accepter(fichier, cles=None, aujourdhui=None):
         raise Refus('Mise à jour refusée : contenu différent pour une publication déjà acceptée (n° %d).' % contenu['numero'])
     if (aujourdhui or aujourd_hui()) > date(contenu['expire']):
         raise Refus("Les informations de mise à jour publiées sont trop anciennes (valables jusqu'au %s). Vérifie la "
-                    "date de l'appareil ; sinon attends une nouvelle publication. Kodi reste utilisable." % contenu['expire'])
+                    "date de l'appareil ; sinon attends une nouvelle publication. Kodi reste utilisable." % contenu['expire'], 'expiration')
     # Seule la clé de secours peut révoquer, et seulement une clé principale : une clé principale volée ne peut
     # pas écarter celle qui sert à la remplacer.
     if secours:
@@ -167,9 +181,9 @@ def accepter(fichier, cles=None, aujourdhui=None):
                                   'contenu': contenu})
     except OSError as erreur:
         # Sans numéro retenu, pas de protection contre un retour arrière ultérieur : on n'installe pas.
-        kodi.log('confiance.json : %r' % erreur)
+        kodi.log('confiance.json : écriture impossible (%s)' % type(erreur).__name__)
         raise Refus("Impossible d'enregistrer les informations de mise à jour (stockage plein ?). Libère de la place "
-                    "puis relance.")
+                    "puis relance.", 'stockage')
     return contenu
 
 
@@ -178,10 +192,9 @@ def telecharger_metadonnees(delai=DELAI_RESEAU, cles=None):
     try:
         fichier = archives.telecharger(C.PACKS_URL + C.METADONNEES, signature.FICHIER_MAX, delai)
     except HTTPError as erreur:
-        raise Refus('Informations de mise à jour indisponibles (erreur %s).' % erreur.code)
+        raise Refus('Informations de mise à jour indisponibles (erreur %s).' % erreur.code, 'http')
     except (URLError, OSError, HTTPException) as erreur:
-        kodi.log('métadonnées : %r' % erreur)
-        raise Refus('Téléchargement impossible. Vérifie la connexion puis relance.')
+        raise _erreur_reseau(erreur, 'Téléchargement impossible. Vérifie la connexion puis relance.') from None
     if fichier is None:
         raise Refus('Mise à jour refusée : fichier de métadonnées trop gros.')
     return accepter(fichier, cles)
@@ -243,10 +256,9 @@ def telecharger_pack(pack):
     try:
         donnees = archives.telecharger(C.PACKS_URL + pack['fichier'], pack['taille'])
     except HTTPError as erreur:
-        raise Refus("L'interface n'a pas pu être téléchargée (erreur %s)." % erreur.code)
+        raise Refus("L'interface n'a pas pu être téléchargée (erreur %s)." % erreur.code, 'http')
     except (URLError, OSError, HTTPException) as erreur:
-        kodi.log('pack %s : %r' % (pack['fichier'], erreur))
-        raise Refus("Téléchargement de l'interface interrompu. Relance plus tard.")
+        raise _erreur_reseau(erreur, "Téléchargement de l'interface interrompu. Relance plus tard.") from None
     if donnees is None or len(donnees) != pack['taille'] or hashlib.sha256(donnees).hexdigest() != pack['sha256']:
         kodi.log('pack %s : taille ou empreinte différente de celles publiées' % pack['fichier'])
         raise Refus("L'interface téléchargée ne correspond pas à celle publiée (fichier incomplet ou modifié).")
@@ -334,7 +346,7 @@ def noter(etat):
         V.ecrire_json(V.VERIFICATION, etat)
         return True
     except OSError as erreur:
-        kodi.log('vérification des mises à jour : %r' % erreur)
+        kodi.log('verification.json : écriture impossible (%s)' % type(erreur).__name__)
         return False
 
 
@@ -351,17 +363,19 @@ def verifier_en_arriere_plan(reports, version_script, formule, ouverture=False):
                 V.alarme(V.APRES_ECHEC // 60)
         return
     etat = V.lire_verification()
-    etat.update(tentative=int(time.time()), version_script=version_script)
+    etat.update(tentative=int(time.time()), version_script=version_script, resultat='attente')
     if not noter(etat):
         return   # tentative non mémorisée : pas de requête, sinon elle se répéterait à chaque démarrage
     try:
         telecharger_metadonnees()
     except Refus as erreur:
-        kodi.log('vérification des mises à jour : %s' % erreur)
+        etat['resultat'] = erreur.code
+        noter(etat)
+        kodi.log('vérification des mises à jour : %s' % erreur.code)
         if not ouverture:
             V.alarme(V.APRES_ECHEC // 60)
         return
-    etat['reussie'] = int(time.time())
+    etat.update(reussie=int(time.time()), resultat='ok')
     noter(etat)
     if not ouverture:
         V.alarme(V.SEMAINE // 60)

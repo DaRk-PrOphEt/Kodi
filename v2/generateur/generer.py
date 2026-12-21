@@ -26,8 +26,8 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
 import definition as D  # noqa: E402
 
-VERSION_PACK = '2.0.2'
-SCRIPT_MIN = '2.0.2'
+VERSION_PACK = '2.0.3'
+SCRIPT_MIN = '2.0.3'
 HABILLAGE = {'skin.arctic.fuse.3': '3.7.2', 'script.skinvariables': '2.3.19'}   # versions avec lesquelles le pack est testé (banc, 2.0.1)
 SORTIE = os.path.join(os.path.dirname(ICI), 'packs')
 NOEUDS = 'addon_data/script.skinvariables/nodes/%s/' % D.SKIN

@@ -166,6 +166,13 @@ class Formules(unittest.TestCase):
         self.assertEqual(attentes[:6], [L.PAS] * 6)                # Standard : surveillance active
         self.assertEqual(attentes[6:], [L.ATTENTE_FORMULE] * 3)    # Allégée : arrêtée, seule la formule est relue
 
+    def test_passage_full_unique_termine_le_service(self):
+        formules = iter([d.FORMULES['full'], d.UNIQUE])
+        attentes = []
+        xbmc.Monitor = type('M', (), {'waitForAbort': lambda self, s: attentes.append(s) or len(attentes) >= 7})
+        L.surveiller(lambda: next(formules))
+        self.assertEqual(attentes, [L.PAS] * (L.ATTENTE_FORMULE // L.PAS))
+
     def test_standard_et_full_surveillent(self):
         for cle in ('standard', 'full'):
             tours = []

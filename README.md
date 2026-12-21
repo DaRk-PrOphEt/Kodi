@@ -2,9 +2,10 @@
 
 Dépôt de la **2.x** (extension `script.dark-prophet2`, interface Arctic Fuse 3).
 
-- Page d'installation : https://dark-prophet.github.io/Kodi/v2/
-- Dans Kodi : ajouter la source `https://dark-prophet.github.io/Kodi/v2/`, puis installer
+- Page d'installation : https://dark-prophet.github.io/Kodi/
+- Dans Kodi : ajouter la source `https://dark-prophet.github.io/Kodi/`, puis installer
   `repository.dark-prophet2-2.0.0.zip` depuis un fichier zip, et enfin l'extension DaRk-PrOphEt.
+- La source existante `https://dark-prophet.github.io/Kodi/v2/` reste compatible.
 - Catalogue Kodi : `https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/depot/zips/`
 
 Documentation : [v2/DISTRIBUTION.md](v2/DISTRIBUTION.md) (publication, signatures, mises à jour) et

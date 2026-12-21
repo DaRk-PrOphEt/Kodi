@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'res
 from dp import kodi  # noqa: E402
 
 with kodi.chrono('service : imports'):
-    from dp import constantes as C, formules, listes, stockage, transactions  # noqa: E402
+    from dp import constantes as C, formules, stockage, transactions  # noqa: E402
 
 if transactions.transaction_en_attente(C.ADDON_DATA):
     from dp import packs
@@ -21,5 +21,10 @@ with kodi.chrono('service : archives anciennes'):
     stockage.nettoyer_paquets()
 with kodi.chrono('service : mises à jour'):
     from dp import verification  # noqa: E402
-    verification.programmer(formules.retenue())
-listes.surveiller(formules.retenue)
+    formule = formules.retenue()
+    verification.programmer(formule)
+
+# Kodi garde l'alarme après la fin du service. L'interface unique n'a aucune rangée dynamique.
+if formule != formules.UNIQUE:
+    from dp import listes
+    listes.surveiller(formules.retenue)

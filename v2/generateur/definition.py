@@ -298,6 +298,8 @@ OPTIONS = [entree('extensions', 'Extensions', 'ActivateWindow(addonbrowser)', ic
 
 # --- Réglages d'Arctic Fuse 3 de l'interface (le reste vient de socle/settings.xml). ------------------------------
 REGLAGES = {'unique': {
+    # Contour bleu et texte clair : les logos blancs restent visibles sur la tuile sélectionnée.
+    'focuscolor.name': 'ff648feb', 'outlinedfocusedstyle': 'true', 'revertselectedtext': 'true',
     'optionstiles.03.include': 'SystemInfo', 'optionstiles.03.label': '', 'optionstiles.03.path': '', 'optionstiles.03.icon': '',
     'startup.enablehubpreloading': 'false',     # aucun préchargement des rubriques
     'seasonaltheme.enable': 'false',

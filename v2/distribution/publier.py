@@ -127,6 +127,9 @@ def renouveler(jours=365):
 
 
 GARDER_PACKS = 3
+# Archives publiées utilisées par les tests de migration et de compatibilité.
+PACKS_DE_REFERENCE = {'af3-allegee-2.0.0.zip', 'af3-standard-2.0.0.zip', 'af3-full-2.0.0.zip',
+                      'af3-full-2.0.1.zip', 'af3-full-2.0.2.zip'}
 
 
 def anciens_packs(references=()):
@@ -141,7 +144,7 @@ def anciens_packs(references=()):
     retirables = []
     for versions in par_formule.values():
         for _, nom in sorted(versions, reverse=True)[GARDER_PACKS:]:
-            if nom not in gardes:
+            if nom not in gardes and nom not in PACKS_DE_REFERENCE:
                 retirables.append(nom)
     return sorted(retirables)
 

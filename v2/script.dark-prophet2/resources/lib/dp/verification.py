@@ -50,7 +50,13 @@ def lire_verification():
     try:
         with open(VERIFICATION, encoding='utf-8') as source:
             etat = json.load(source)
-        return etat if isinstance(etat, dict) else {}
+        if not isinstance(etat, dict):
+            return {}
+        # Une date corrompue ne doit bloquer ni le menu ni la prochaine alarme.
+        for cle in ('tentative', 'reussie'):
+            if type(etat.get(cle)) not in (int, float) or not 0 <= etat[cle] <= 253402300799:
+                etat.pop(cle, None)
+        return etat
     except (OSError, ValueError):
         return {}
 

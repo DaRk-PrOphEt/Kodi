@@ -185,7 +185,7 @@ class Parcours(unittest.TestCase):
         d.installer_tout = installer_tout
         d.obtenir_pack = lambda version: self.journal.append(('pack', version)) or ('ARCHIVE', {}, CONTENU)
         d.choisir_fond = lambda redemander=True: None
-        d.appliquer_ici = lambda archive, formule, version, apres=None: self.journal.append(('appliquer', formule.cle)) or True
+        d.appliquer_ici = lambda archive, formule, version, apres=None, precedente=None: self.journal.append(('appliquer', formule.cle)) or True
         d.rpc = lambda methode, params=None: {}
 
     def tearDown(self):
@@ -349,7 +349,7 @@ class Parcours(unittest.TestCase):
         vrai_racine = d.ADDON_DATA
         d.ADDON_DATA = racine
 
-        def coupure(archive, formule, version, apres=None):
+        def coupure(archive, formule, version, apres=None, precedente=None):
             t = d.dossier_transaction(racine)   # bascule notée puis coupure : transaction en attente
             os.makedirs(t)
             d.noter_etape(t, 'terminee')
@@ -454,7 +454,7 @@ class MigrationInterrompue(unittest.TestCase):
         # Extensions de l'ancienne formule seulement ; la migration ajoute celles de l'ancienne Full.
         presentes = set(d.ANCIENNES[ancienne].extensions)
         d.installe = lambda a: a in presentes
-        d.place_libre, d.version_script = lambda c: 10 ** 12, lambda: '2.0.2'
+        d.place_libre, d.version_script = lambda c: 10 ** 12, lambda: '2.0.3'
         for nom in ('franciser', 'regler_confort', 'relier_alkoflix', 'relier_vstream', 'noter_etat_avant',
                     'nettoyer_paquets_installes', 'franciser_bandes_annonces'):
             setattr(d, nom, lambda *a, **k: True)
@@ -463,7 +463,45 @@ class MigrationInterrompue(unittest.TestCase):
         # Installation 2.0.0 d'origine : son pack, tel que publié, appliqué par le même code de transaction.
         d.appliquer_ici(zipfile.ZipFile(io.BytesIO(self.packs[ancienne])), d.FORMULES[ancienne], '2.0.0')
         d.retenir(d.FORMULES[ancienne])
-        d.obtenir_pack = lambda version: (zipfile.ZipFile(io.BytesIO(self.packs['unique'])), {}, CONTENU)
+        d.obtenir_pack = lambda version: (zipfile.ZipFile(io.BytesIO(self.packs['unique'])), {'version': '2.0.3'}, CONTENU)
+
+    def test_installation_sur_202_conserve_les_autres_reglages(self):
+        with zipfile.ZipFile(os.path.join(RACINE, 'packs', 'af3-full-2.0.2.zip')) as z:
+            d.appliquer_ici(z, d.UNIQUE, '2.0.2')
+        d.retenir(d.UNIQUE)
+        fichier = os.path.join(d.ADDON_DATA, SKIN, 'settings.xml')
+        with open(fichier, 'rb') as source:
+            avant = source.read()
+        with open(fichier, 'wb') as sortie:
+            sortie.write(avant.replace(b'</settings>', b'<setting id="perso" type="string">A &amp; B</setting></settings>'))
+        d.installer(garder_reglages=True)
+        self.assertEqual(M.version_installee(), (2, 0, 3))
+        with open(fichier, 'rb') as source:
+            apres = source.read()
+        self.assertIn(b'ff648feb', apres)
+        self.assertIn(b'A &amp; B', apres)
+
+    def test_contraste_ancien_pack_garde_la_couleur_et_migre_les_menus(self):
+        fichier = os.path.join(d.ADDON_DATA, SKIN, 'settings.xml')
+        with open(fichier, 'wb') as sortie:
+            sortie.write(b'<settings><setting id="focuscolor.name" type="string">ff223344</setting></settings>')
+        d.migrer()
+        self.assertEqual(M.version_installee(), (2, 0, 3))
+        with open(fichier, 'rb') as source:
+            apres = source.read()
+        self.assertIn(b'ff223344', apres)
+        self.assertIn(b'id="homeswitcher.disablesearch" type="bool">true', apres)
+
+    def test_contraste_xml_illisible_annule_avant_bascule(self):
+        fichier = os.path.join(d.ADDON_DATA, SKIN, 'settings.xml')
+        with open(fichier, 'wb') as sortie:
+            sortie.write(b'<settings><setting')
+        with self.assertRaises(d.PackNonApplique):
+            d.migrer()
+        with open(fichier, 'rb') as source:
+            self.assertEqual(source.read(), b'<settings><setting')
+        self.assertEqual(M.version_installee(), (2, 0, 0))
+        self.assertFalse(d.transaction_en_attente(d.ADDON_DATA))
 
     def test_etat_2_0_0_coherent_avant_migration(self):
         for ancienne in ('allegee', 'standard', 'full'):
@@ -775,6 +813,25 @@ sys.modules['xbmcvfs'].translatePath = lambda p: os.path.join(os.environ['BAC'],
                 r = self.lancer(self.FAUX + 'sys.path.insert(0, %r)\nimport dp.%s\n' % (chemin, nom))
                 self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_service_unique_programme_la_verification_puis_sort(self):
+        code = self.FAUX + '''
+__file__ = %r
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'resources', 'lib'))
+from dp import constantes as C
+os.makedirs(C.NOS_DONNEES, exist_ok=True)
+with open(C.FICHIER_FORMULE, 'w') as f:
+    f.write('unique')
+commandes = []
+x.getInfoLabel = lambda cle: '2.0.3'
+x.executebuiltin = commandes.append
+x.Monitor = lambda: sys.exit('surveillance inutile')
+exec(compile(open(__file__).read(), __file__, 'exec'))
+assert len(commandes) == 1 and 'maj_auto,0),10,silent)' in commandes[0]
+assert 'dp.listes' not in sys.modules and 'sqlite3' not in sys.modules
+''' % os.path.join(SOURCE, 'service.py')
+        r = self.lancer(code)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_service_leger(self):
         code = self.FAUX + '''
 sys.argv = [%r]
@@ -786,7 +843,7 @@ print(','.join(charges))
         self.assertEqual(r.returncode, 0, r.stderr)
         charges = set(r.stdout.strip().split(','))
         for interdit in ('dp.installation', 'dp.catchup', 'dp.menu', 'dp.archives', 'dp.packs',
-                         'dp.mises_a_jour', 'dp.signature'):
+                         'dp.mises_a_jour', 'dp.signature', 'dp.diagnostic'):
             self.assertNotIn(interdit, charges)
 
     def test_aucun_reste_de_la_1x(self):
@@ -800,6 +857,61 @@ print(','.join(charges))
                     for motif in motifs:
                         self.assertNotIn(motif, texte, '%s dans %s' % (motif, f))
 
+
+
+class DiagnosticLocal(unittest.TestCase):
+    def test_menu_et_rapport_sans_donnees_privees(self):
+        from unittest import mock
+        from dp import diagnostic, menu, kodi, verification
+        self.assertIn(('Diagnostic', 'diagnostic', 'afficher'), menu.entrees())
+        def rpc(methode, params):
+            if methode == 'Application.GetProperties':
+                return {'version': {'major': 21, 'minor': 3}}
+            self.assertEqual(methode, 'Addons.GetAddonDetails')
+            self.assertEqual(params['properties'], ['version', 'enabled'])
+            return {'addon': {'version': '2.0.3' if params['addonid'] == d.ID else '1.2.3/PRIVE',
+                              'enabled': False, 'path': 'PRIVE'}}
+        etat = {'tentative': 1720000000, 'resultat': 'PRIVE', 'texte': 'PRIVE'}
+        with mock.patch.object(kodi, 'rpc', rpc), mock.patch.object(kodi, 'dialog') as dialogue, \
+                mock.patch.object(verification, 'lire_verification', return_value=etat), \
+                mock.patch.object(M, 'version_installee', return_value=(2, 0, 2)), \
+                mock.patch.object(M, 'telecharger_metadonnees', side_effect=AssertionError):
+            diagnostic.afficher()
+            texte = dialogue.return_value.textviewer.call_args.args[1]
+        for valeur in ('21.3', '2.0.3', '2.0.2', 'désactivée'):
+            self.assertIn(valeur, texte)
+        self.assertNotIn('PRIVE', texte)
+
+    def test_rapport_partiel_si_kodi_ne_repond_pas(self):
+        from unittest import mock
+        from dp import diagnostic, kodi, transactions, verification
+        with mock.patch.object(kodi, 'rpc', side_effect=ValueError('PRIVE')), \
+                mock.patch.object(transactions, 'place_libre', return_value=None), \
+                mock.patch.object(verification, 'lire_verification', return_value={'tentative': [], 'resultat': {}}):
+            texte = diagnostic.rapport()
+        self.assertIn('indisponible', texte)
+        self.assertNotIn('PRIVE', texte)
+
+    def test_etat_corrompu_ne_bloque_pas_le_menu(self):
+        from unittest import mock
+        from dp import verification
+        chemin = os.path.join(SANDBOX, 'verification-invalide.json')
+        with mock.patch.object(verification, 'VERIFICATION', chemin):
+            verification.ecrire_json(chemin, {'tentative': [], 'reussie': 'invalide'})
+            self.assertTrue(M.lancer_a_l_ouverture(d.UNIQUE))
+            self.assertEqual(verification.attente(verification.lire_verification(), 1800000000, '2.0.3'), 0)
+
+    def test_erreurs_reseau_sans_texte_brut(self):
+        import socket
+        from urllib.error import URLError
+        from unittest import mock
+        from dp import archives
+        for cause, code in [(socket.gaierror('PRIVE'), 'dns'), (TimeoutError('PRIVE'), 'delai')]:
+            with mock.patch.object(archives, 'telecharger', side_effect=URLError(cause)):
+                with self.assertRaises(M.Refus) as e:
+                    M.telecharger_metadonnees()
+                self.assertEqual(e.exception.code, code)
+                self.assertNotIn('PRIVE', str(e.exception))
 
 
 class MenuEcritureImpossible(unittest.TestCase):

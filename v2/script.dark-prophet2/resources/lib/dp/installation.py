@@ -204,7 +204,9 @@ def installer(question=None, garder_reglages=False):
         reglages.relier_alkoflix()
     formules.viser(formule)   # confirmée par la reprise si la mise en place est interrompue
     try:
-        actif = packs.appliquer_ici(archive, formule, version_script(), apres=(lambda: interface.poser_fond(fond)) if fond else None)
+        precedente = mises_a_jour.version_installee() if garder_reglages and pack.get('version') == '2.0.3' else None
+        actif = packs.appliquer_ici(archive, formule, version_script(), precedente=precedente,
+                                    apres=(lambda: interface.poser_fond(fond)) if fond else None)
     except Exception:
         if not transactions.transaction_en_attente(C.ADDON_DATA):
             formules.conclure(reussie=False)   # rien à terminer plus tard : la visée n'a plus de sens
