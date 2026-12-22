@@ -20,6 +20,7 @@ import time
 from urllib.request import pathname2url
 
 from dp import constantes as C
+from dp import formules
 from dp import kodi
 
 PROPRIETE = 'DarkProphet.Listes'
@@ -163,6 +164,8 @@ def surveiller(lire_formule):
         # Sans surveillance, chaque tour dure ATTENTE_FORMULE ; avec, PAS : relecture toutes les ATTENTE_FORMULE s.
         if surveillance is None or tours % (ATTENTE_FORMULE // PAS) == 0:
             formule = lire_formule()
+            if formule == formules.UNIQUE:
+                return
             actif = formule is not None and formule.rangees_dynamiques
             if actif and surveillance is None:
                 surveillance = Surveillance(en_lecture=lecteur.isPlaying)

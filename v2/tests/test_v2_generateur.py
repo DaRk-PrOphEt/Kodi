@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Générateur du pack de l'interface unique (v2/generateur) : reproductible, conforme au validateur du script,
-la 2.0.1 avec les correctifs de la 2.0.2.
+écarts contrôlés entre les packs successifs.
     python3 -I v2/tests/test_v2_generateur.py"""
 import copy
 import io
@@ -8,8 +8,10 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 import zipfile
+from xml.etree import ElementTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kodi_factice import RACINE, SANDBOX, d   # noqa: E402
@@ -66,6 +68,67 @@ class Interface(unittest.TestCase):
     def setUp(self):
         self.c = contenu('unique')
 
+    def test_contraste_203_seuls_les_trois_reglages_changent(self):
+        with zipfile.ZipFile(os.path.join(RACINE, 'packs', 'af3-full-2.0.2.zip')) as z:
+            self.assertEqual(set(z.namelist()), set(self.c))
+            for nom in z.namelist():
+                if nom not in (G.REGLAGES, G.MARQUEUR, 'manifeste.json'):
+                    self.assertEqual(z.read(nom), self.c[nom], nom)
+            avant = z.read(G.REGLAGES)
+        attendu = avant.replace(b'id="focuscolor.name" type="string" />',
+                                b'id="focuscolor.name" type="string">ff648feb</setting>')
+        attendu = attendu.replace(b'id="revertselectedtext" type="bool">false',
+                                  b'id="revertselectedtext" type="bool">true')
+        attendu = attendu.replace(b'    <setting id="revertselectedtext"',
+                                  b'    <setting id="outlinedfocusedstyle" type="bool">true</setting>\n'
+                                  b'    <setting id="revertselectedtext"')
+        self.assertEqual(attendu, self.c[G.REGLAGES])
+        self.assertEqual((G.VERSION_PACK, G.SCRIPT_MIN), ('2.0.3', '2.0.3'))
+
+    def test_migration_directe_201(self):
+        for couleur in ('', 'ff008877'):
+            with self.subTest(couleur=couleur):
+                racine = tempfile.mkdtemp(dir=SANDBOX)
+                with zipfile.ZipFile(os.path.join(G.SORTIE, 'af3-full-2.0.1.zip')) as z:
+                    d.ecrire_pack(z, racine, 'unique', '2.0.1')
+                chemin = os.path.join(racine, D.SKIN, 'settings.xml')
+                xml = ElementTree.parse(chemin)
+                xml.find("./setting[@id='seekbar.timedisplay']").text = 'perso'
+                xml.find("./setting[@id='focuscolor.name']").text = couleur
+                xml.write(chemin, encoding='utf-8')
+                with zipfile.ZipFile(io.BytesIO(G.fabriquer('unique'))) as z:
+                    d.ecrire_pack(z, racine, 'unique', '2.0.3', precedente=(2, 0, 1))
+                xml = ElementTree.parse(chemin)
+                self.assertEqual(xml.findtext("./setting[@id='seekbar.timedisplay']"), 'perso')
+                self.assertEqual(xml.findtext("./setting[@id='homeswitcher.disablesearch']"), 'true')
+                self.assertEqual(xml.findtext("./setting[@id='focuscolor.name']"), couleur or 'ff648feb')
+
+    def test_contraste_migration_202_et_choix_personnels(self):
+        for cle, valeur in [(None, None), ('focuscolor.name', 'ff008877'),
+                            ('revertselectedtext', 'true'), ('outlinedfocusedstyle', 'true')]:
+            with self.subTest(cle=cle):
+                racine = os.path.join(SANDBOX, cle or 'origine')
+                os.makedirs(racine)
+                with zipfile.ZipFile(os.path.join(G.SORTIE, 'af3-full-2.0.2.zip')) as z:
+                    d.ecrire_pack(z, racine, 'unique', '2.0.2')
+                chemin = os.path.join(racine, D.SKIN, 'settings.xml')
+                xml = ElementTree.parse(chemin)
+                xml.find("./setting[@id='navigation.disablealphabetjump']").text = 'true'
+                if cle == 'outlinedfocusedstyle':
+                    ElementTree.SubElement(xml.getroot(), 'setting', id=cle, type='bool').text = valeur
+                elif cle:
+                    xml.find("./setting[@id='%s']" % cle).text = valeur
+                xml.write(chemin, encoding='utf-8')
+                with zipfile.ZipFile(io.BytesIO(G.fabriquer('unique'))) as z:
+                    d.ecrire_pack(z, racine, 'unique', '2.0.3', precedente=(2, 0, 2))
+                valeurs = {e.get('id'): e.text or '' for e in ElementTree.parse(chemin).iter('setting')}
+                self.assertEqual(valeurs['navigation.disablealphabetjump'], 'true')
+                self.assertEqual(valeurs['focuscolor.name'], ('ff648feb' if not cle else
+                                 valeur if cle == 'focuscolor.name' else ''))
+                self.assertEqual(valeurs['revertselectedtext'], 'true' if cle in (None, 'revertselectedtext') else 'false')
+                self.assertEqual(valeurs.get('outlinedfocusedstyle', 'false'),
+                                 'true' if cle in (None, 'outlinedfocusedstyle') else 'false')
+
     def test_ecarts_avec_la_2_0_1_seulement_ceux_de_la_2_0_2(self):
         """Recherche et vStream par la source « plugin » du script, alkoFlix en 7e accès rapide, Mes favoris en tuiles,
         « Autres » sans favoris ni recherche vStream, sous-menus latéraux vides, fenêtre Recherche d'AF3 retirée."""
@@ -77,9 +140,11 @@ class Interface(unittest.TestCase):
             if nom in ('manifeste.json', G.MARQUEUR, G.REGLAGES) or (court or '').endswith('submenu'):
                 continue
             self.assertEqual(a[nom], self.c[nom], nom)   # rangées, rubriques, Options, vues : ceux de la 2.0.1
+        with zipfile.ZipFile(os.path.join(G.SORTIE, 'af3-full-2.0.2.zip')) as z:
+            reglages_202 = z.read(G.REGLAGES)
         self.assertEqual(a[G.REGLAGES].replace(b'<setting id="homeswitcher.disablesearch" type="bool">false</setting>',
                                                b'<setting id="homeswitcher.disablesearch" type="bool">true</setting>'),
-                         self.c[G.REGLAGES])
+                         reglages_202)
         for menu in D.MENUS_LATERAUX:
             self.assertEqual(noeud(self.c, menu + 'submenu'), [], menu)
         for nom in a:

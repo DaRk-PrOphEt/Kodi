@@ -11,8 +11,11 @@ La 1.x est abandonnée (fichiers retirés du dépôt avec la 2.0.2 ; elle reste 
 |---|---|
 | Extensions | `repository.dark-prophet2`, `script.dark-prophet2` |
 | Catalogue Kodi | `https://raw.githubusercontent.com/DaRk-PrOphEt/Kodi/main/v2/depot/zips/` |
-| Page d'installation | `https://dark-prophet.github.io/Kodi/v2/` |
+| Page d'installation | `https://dark-prophet.github.io/Kodi/` |
+| Ancienne source compatible | `https://dark-prophet.github.io/Kodi/v2/` |
 | Interface (packs) | `v2/packs/af3-<clé>-<version>.zip` + `v2/packs/derniere.json` (signé) |
+
+Kodi 21.3 ne liste pas le lien vers le sous-dossier `v2/` sur le banc. Chaque page propose donc le ZIP du dépôt dans son propre dossier. Si le dépôt change de version, recopier à la racine le fichier `v2/index.html` et le ZIP du dépôt généré dans `v2/`. Le test `test_deux_adresses_installation` vérifie les liens et compare les deux archives octet par octet.
 
 - **Le script et ses dépendances** passent par le dépôt Kodi : Kodi les met à jour lui-même (mises à jour natives,
   inchangées). Le dépôt 2.x contient aussi, copiés octet pour octet, les dépôts tiers dont le script a besoin
@@ -133,10 +136,11 @@ Ordre garanti : les archives et les fonds d'écran sont des fichiers **nouveaux 
 (`af3-full-2.0.2.zip`… ; un fond modifié doit changer de nom, `preparer` le refuse sinon) ; l'ancien
 `derniere.json` n'annonce que d'anciens fichiers, toujours présents. Il n'existe donc aucun moment où les
 métadonnées annoncent un fichier absent. Dans le dépôt Kodi, `generer_depot.py` garde les 3 dernières versions de
-chaque extension.
+chaque extension. Il conserve aussi le ZIP original du script 2.0.0 pour le test de compatibilité `ZIP_200`.
 
 **Anciens packs** : `python3 v2/distribution/publier.py anciens` liste ceux qu'on peut retirer (plus de 3 versions
-de retard **et** annoncés ni par la publication locale ni par celle en ligne, lue au moment de la commande). Rien
+de retard **et** annoncés ni par la publication locale ni par celle en ligne, lue au moment de la commande).
+Le nettoyage exclut les trois packs 2.0.0 et les packs Full 2.0.1 et 2.0.2 utilisés par les tests de migration. Rien
 n'est supprimé sans `--supprimer` **et** une confirmation tapée (« oui ») ; la suppression part ensuite avec la
 publication suivante (commit).
 
@@ -240,7 +244,7 @@ Rien n'a été modifié dans les réglages GitHub. Pas à pas, depuis github.com
 ## 9. Installation (appareil neuf, par exemple Homatics)
 
 1. Kodi 21.3 propre. Paramètres > Système > Extensions > Sources inconnues : activé.
-2. Paramètres > Gestionnaire de fichiers > Ajouter une source : `https://dark-prophet.github.io/Kodi/v2/`.
+2. Paramètres > Gestionnaire de fichiers > Ajouter une source : `https://dark-prophet.github.io/Kodi/`.
 3. Extensions > Installer depuis un fichier zip > cette source > `repository.dark-prophet2-x.y.z.zip`.
 4. Extensions > Installer depuis un dépôt > DaRk-PrOphEt 2 Repo > Programmes > DaRk-PrOphEt.
 5. Ouvrir DaRk-PrOphEt > Installer DaRk-PrOphEt (une seule installation, aucun choix).

@@ -41,6 +41,7 @@ v2/
 | `interface` | fonds (aucun distribué en 2.0 : fond natif d'AF3, aussi écran de démarrage fixe ; téléchargement vérifié par les métadonnées signées conservé pour plus tard), réglages texte de l'habillage | xbmc |
 | `listes` | rafraîchissement des rangées de reprise / favoris (service ; Standard et Full 2.0.0 non migrées seulement) | xbmc |
 | `stockage` | place nécessaire, nettoyage des archives de Kodi, « Nettoyer Kodi » | xbmc |
+| `diagnostic` | bilan local à la demande dans l’assistant. Versions, espace libre et dernier contrôle en arrière-plan. Seul un code de résultat complète les dates de `verification.json`. Aucun journal de lecture ni envoi du bilan. | — |
 | `catchup` | identifiants Catch-up TV (télécommande, ou depuis un téléphone) | xbmcaddon, xbmcgui |
 | `telephone` | saisie temporaire depuis un téléphone du réseau local (QR code), chargé seulement à la demande | xbmc, xbmcgui (à la demande) |
 | `recherche` | recherche limitée au catalogue alkoFlix ; accès à vStream du menu « Autres » | xbmc, xbmcaddon |
@@ -107,7 +108,11 @@ trop, empreinte différente, plus toutes les règles 1.x (tailles, chemins, lien
 `python3 v2/generateur/generer.py` refait le pack de l'interface unique dans `v2/packs` (`af3-full-<version>.zip`) ;
 `--verifier` dit seulement s'il est à jour. Les packs 2.0.0 publiés ne sont plus fabriqués ni modifiés. `definition.py`
 décrit l'interface (menu latéral, sous-menus = vraies catégories d'alkoFlix et de Catch-up TV, rangées de menus,
-Options, recherche, `REGLAGES`) ; un test vérifie qu'elle ne s'écarte de la 2.0.1 que par les correctifs de la 2.0.2. `socle/` = réglages d'Arctic Fuse 3 communs et vues. Fabrication reproductible : fichiers triés, date fixe,
+Options, recherche, `REGLAGES`). Les tests comparent les packs successifs. Une mise à jour directe depuis la 2.0.1
+applique aussi la désactivation de la recherche native introduite en 2.0.2. Depuis ces deux versions,
+le contraste de la 2.0.3 est appliqué uniquement si les trois réglages de sélection sont restés à leur valeur
+d'origine. Les autres réglages AF3 sont conservés. `socle/` contient les réglages communs et les vues.
+Fabrication reproductible avec fichiers triés, date fixe,
 zip non compressé (mêmes octets quelle que soit la version de zlib). Tout est contrôlé avant d'écrire : fichiers
 autorisés, mots interdits (clé, mot de passe, chemin personnel, `@`, restes de la 1.x), JSON/XML lisibles, menus
 référencés présents, icônes connues, aucune rangée dynamique ni Spotlight, aucun appel direct à une extension facultative.
@@ -154,9 +159,10 @@ premier démarrage : 3-4 appels alkoFlix inutiles mesurés au lot 1).
   ne sont pas rechargées.
 - Relecture illisible (base en cours d'écriture) : le signal est gardé, on réessaie au tour suivant ; table
   absente = contenu vide.
-- L'installation notée est relue toutes les 30 s : après le passage à la version unique, la surveillance s'arrête
-  sans redémarrer Kodi. Sinon (version unique, Allégée), le service ne fait que relire ce fichier.
-- Coût au repos : un `stat` de 5 fichiers toutes les 5 s, aucune requête à l'interface.
+- En version unique, le service se termine après la programmation de l'alarme de mise à jour gérée par Kodi.
+  Il ne charge pas `listes`. Pour les anciennes formules ou avant installation, il relit la formule toutes les
+  30 s et se termine dès le passage à la version unique, sans redémarrer Kodi.
+- Standard et Full 2.0.0 au repos : un `stat` de 5 fichiers toutes les 5 s, aucune requête à l'interface.
 
 ## Saisie des identifiants
 

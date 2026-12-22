@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
+from unittest import mock
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
@@ -68,20 +70,61 @@ class ClesDeTest(unittest.TestCase):
 
 
 class AnciensPacks(unittest.TestCase):
+    def test_conserver_les_packs_de_migration(self):
+        with tempfile.TemporaryDirectory() as dossier, mock.patch.object(K, 'PACKS', dossier):
+            for formule in ('allegee', 'standard', 'full'):
+                for i in range(7):
+                    Path(dossier, f'af3-{formule}-2.0.{i}.zip').touch()
+            self.assertEqual(publier.anciens_packs(), sorted(
+                f'af3-{formule}-2.0.{i}.zip' for formule in ('allegee', 'standard', 'full')
+                for i in range(3 if formule == 'full' else 1, 4)))
+
     def test_jamais_un_pack_encore_annonce(self):
         dossier = tempfile.mkdtemp()
         vrai = K.PACKS
         try:
             for v in ('2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4'):
-                open(os.path.join(dossier, 'af3-standard-%s.zip' % v), 'w').close()
+                open(os.path.join(dossier, 'af3-exemple-%s.zip' % v), 'w').close()
             open(os.path.join(dossier, 'af3-full-2.0.0.zip'), 'w').close()
             K.PACKS = dossier
-            self.assertEqual(publier.anciens_packs(), ['af3-standard-2.0.0.zip', 'af3-standard-2.0.1.zip'])
-            annoncee = {'packs': {'standard': {'fichier': 'af3-standard-2.0.0.zip'}}}   # p. ex. encore en ligne
-            self.assertEqual(publier.anciens_packs([annoncee]), ['af3-standard-2.0.1.zip'])
+            self.assertEqual(publier.anciens_packs(), ['af3-exemple-2.0.0.zip', 'af3-exemple-2.0.1.zip'])
+            annoncee = {'packs': {'exemple': {'fichier': 'af3-exemple-2.0.0.zip'}}}   # p. ex. encore en ligne
+            self.assertEqual(publier.anciens_packs([annoncee]), ['af3-exemple-2.0.1.zip'])
         finally:
             K.PACKS = vrai
             shutil.rmtree(dossier)
+
+
+class InstallationKodi(unittest.TestCase):
+    def test_retention_script_200(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            racine = Path(dossier)
+            depot = racine / 'ancien' / 'zips'
+            neuf = racine / 'neuf'
+            script = depot / K.ID_SCRIPT
+            script.mkdir(parents=True)
+            nouveau = neuf / 'zips' / K.ID_SCRIPT
+            nouveau.mkdir(parents=True)
+            for i in range(5):
+                cible = nouveau if i == 4 else script
+                (cible / f'{K.ID_SCRIPT}-2.0.{i}.zip').write_bytes(bytes([i]))
+            with mock.patch.multiple(K, V2=depot.parent, ZIPS=depot):
+                generer_depot.installer(neuf)
+            self.assertEqual({p.name: p.read_bytes() for p in script.iterdir()},
+                             {f'{K.ID_SCRIPT}-2.0.{i}.zip': bytes([i]) for i in (0, 2, 3, 4)})
+
+    def test_deux_adresses_installation(self):
+        version = K.fiche(os.path.join(K.DEPOT, K.ID_DEPOT)).get('version')
+        nom = f'{K.ID_DEPOT}-{version}.zip'
+        self.assertTrue(zipfile.is_zipfile(os.path.join(K.V2, nom)))
+        with open(os.path.join(K.V2, nom), 'rb') as original:
+            with open(os.path.join(K.RACINE, nom), 'rb') as copie:
+                self.assertEqual(original.read(), copie.read())
+        for dossier in (K.V2, K.RACINE):
+            with open(os.path.join(dossier, 'index.html'), encoding='utf-8') as page:
+                html = page.read()
+            self.assertNotIn('refresh', html.lower())
+            self.assertIn(f'<a href="{nom}">{nom}</a>', html)
 
 
 @unittest.skipUnless(shutil.which('openssl') and b'LibreSSL' not in subprocess.run(['openssl', 'version'], capture_output=True).stdout,
