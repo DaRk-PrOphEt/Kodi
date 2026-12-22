@@ -25,4 +25,4 @@ Cible exclusive de cette version, Kodi 21.3 Omega avec Arctic Fuse 3.
 
 Restent à confirmer sur Android TV et Windows le contraste, la fluidité et la reprise sur les sources habituelles. Le banc ne valide ni les services réels ni les performances de ces appareils.
 
-Les métadonnées publiques n° 4 sont antérieures au minimum 5 du nouveau script. Le contrôle de publication refuse donc cet état. La signature par l’éditeur, le contrôle GitHub Actions `controles` sur le dernier commit et la validation de la Pull Request restent nécessaires. Les deux adresses devront être vérifiées sur GitHub Pages après publication.
+Les métadonnées n° 5 ont été intégrées et leur signature Ed25519 vérifiée localement. Elles expirent le 21 décembre 2027. Le script et ces métadonnées doivent être diffusés ensemble. Le contrôle GitHub Actions `controles` sur le dernier commit et la validation de la Pull Request restent nécessaires. Les deux adresses devront être vérifiées sur GitHub Pages après publication.
