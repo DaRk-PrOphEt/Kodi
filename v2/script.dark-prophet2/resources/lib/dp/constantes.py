@@ -62,7 +62,7 @@ CLES_PUBLIQUES = {
 }
 CLES_REVOQUEES = ()   # clés publiques (hex) révoquées : refusées même si une clé neuve reprend leur nom
 # Numéro des métadonnées publiées avec cette version du script : jamais moins, même sur un appareil neuf.
-NUMERO_MIN = 5
+NUMERO_MIN = 6
 # Limites d'un pack : les vrais font environ 12 Ko compressés, 45 Ko décompressés, 14 fichiers. Large marge,
 # mais un fichier détourné ne peut pas saturer la mémoire ni le stockage d'un boîtier modeste.
 PACK_MAX_TELECHARGE = 5 * 1024 * 1024   # octets reçus

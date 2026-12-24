@@ -170,6 +170,13 @@ def installer(question=None, garder_reglages=False):
                             "seront remplacés (« Réinitialiser les réglages » remet ceux d'avant).")
     if not kodi.dialog().yesno(C.TITRE, question):
         return
+    avec_jaquettes = None
+    if actuelle is None:
+        from dp import jaquettes
+        choix = jaquettes.selection()
+        if choix not in (0, 1):
+            return
+        avec_jaquettes = choix == 1
     # Le pack d'abord : métadonnées signées, empreinte et manifeste vérifiés avant toute modification de Kodi.
     try:
         archive, pack, contenu = mises_a_jour.obtenir_pack(version_script())
@@ -206,7 +213,7 @@ def installer(question=None, garder_reglages=False):
     try:
         precedente = mises_a_jour.version_installee() if garder_reglages and pack.get('version') == '2.0.3' else None
         actif = packs.appliquer_ici(archive, formule, version_script(), precedente=precedente,
-                                    apres=(lambda: interface.poser_fond(fond)) if fond else None)
+                                    avec_jaquettes=avec_jaquettes, apres=(lambda: interface.poser_fond(fond)) if fond else None)
     except Exception:
         if not transactions.transaction_en_attente(C.ADDON_DATA):
             formules.conclure(reussie=False)   # rien à terminer plus tard : la visée n'a plus de sens
@@ -218,6 +225,8 @@ def installer(question=None, garder_reglages=False):
                                   "Active Arctic Fuse 3 dans Paramètres > Interface.")
         return
     fin = "C'est installé.[CR]Si des menus manquent, redémarre Kodi une fois."
+    if actuelle is None:
+        fin += "[CR]Tu peux changer de présentation à tout moment dans l’assistant."
     if absentes:
         fin += ("[CR]Non installé pour le moment : %s (dépôt indisponible ?). « Installer les extensions manquantes », "
                 "dans DaRk-PrOphEt, le réessaie sans toucher au reste." % noms(absentes))

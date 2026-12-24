@@ -59,7 +59,7 @@ def _contraste_203(chemin, reglages_pack, precedente):
     return ElementTree.tostring(cible, encoding='utf-8')
 
 
-def ecrire_pack(archive, racine, formule=None, version_script=None, precedente=None):
+def ecrire_pack(archive, racine, formule=None, version_script=None, precedente=None, avec_jaquettes=None):
     """Remplace les réglages d'habillage de `racine` par ceux du pack (voir transactions.remplacer_dossiers).
     Renvoie le nombre de fichiers écrits ; lève PackNonApplique si rien n'a été changé."""
     try:
@@ -75,6 +75,7 @@ def ecrire_pack(archive, racine, formule=None, version_script=None, precedente=N
     attendu = {relatif: info.file_size for info, relatif in membres}
 
     def preparer(nouveau):
+        from dp import jaquettes
         for info, relatif in membres:
             cible = os.path.join(nouveau, *relatif.split('/'))
             os.makedirs(os.path.dirname(cible), exist_ok=True)
@@ -88,6 +89,12 @@ def ecrire_pack(archive, racine, formule=None, version_script=None, precedente=N
                     shutil.copyfileobj(source, sortie)
                 sortie.flush()
                 os.fsync(sortie.fileno())
+
+        # Préserver le choix local après validation et extraction du pack signé.
+        if avec_jaquettes is True or (avec_jaquettes is None and jaquettes.actif(racine)):
+            if transactions.inventaire(nouveau) != attendu:
+                raise OSError('pack incomplet')
+            jaquettes.preparer_mode(nouveau, True, attendu)
 
     transactions.remplacer_dossiers(racine, preparer, attendu)
     return len(membres)
@@ -106,12 +113,12 @@ def hors_de_l_habillage(action):
     return actif
 
 
-def appliquer_ici(archive, formule, version_script, apres=None, precedente=None):
+def appliquer_ici(archive, formule, version_script, apres=None, precedente=None, avec_jaquettes=None):
     """Applique un pack de `formule` au profil et active l'habillage. apres() : à faire hors de l'habillage
     une fois le pack écrit (fond d'écran…)."""
     def appliquer():
         sauvegardes.sauvegarder_actuel()
-        kodi.log('%s fichiers écrits' % ecrire_pack(archive, C.ADDON_DATA, formule.cle, version_script, precedente))
+        kodi.log('%s fichiers écrits' % ecrire_pack(archive, C.ADDON_DATA, formule.cle, version_script, precedente, avec_jaquettes))
         if apres:
             apres()
 

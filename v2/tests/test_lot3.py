@@ -283,7 +283,8 @@ class PlaceAvantInstallation(unittest.TestCase):
         # Pack signé déjà vérifié (testé à part) : le contrôle de place vient juste après.
         d.obtenir_pack = lambda version: ('ARCHIVE', {}, {'emis': '2026-12-01', 'bloques': []})
         d.version_script = lambda: '2.0.1'
-        d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]), yesno=self.repondre)
+        d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]), yesno=self.repondre,
+                                         select=lambda titre, modes, preselect: preselect)
         d.noter_etat_avant = lambda: None
         d.installer_tout = lambda ids: self.appels.append('installer') and None
         d.installe = lambda a: False

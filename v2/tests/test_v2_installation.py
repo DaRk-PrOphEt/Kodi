@@ -165,7 +165,12 @@ class Parcours(unittest.TestCase):
         self.vrais = {n: getattr(d, n) for n in noms}
         self.journal, self.messages, self.questions = [], [], []
         self.oui = True
-        d.dialog = types.SimpleNamespace(ok=lambda *a: self.messages.append(a[-1]),
+        self.mode = 0
+        self.choix = []
+        def selection(titre, lignes, preselect):
+            self.choix.append((lignes, preselect))
+            return self.mode
+        d.dialog = types.SimpleNamespace(select=selection, ok=lambda *a: self.messages.append(a[-1]),
                                          yesno=lambda *a: self.questions.append(a[1]) or self.oui)
         d.FICHIER_FORMULE = os.path.join(tempfile.mkdtemp(dir=SANDBOX), 'formule')
         self.presentes = set()
@@ -185,7 +190,7 @@ class Parcours(unittest.TestCase):
         d.installer_tout = installer_tout
         d.obtenir_pack = lambda version: self.journal.append(('pack', version)) or ('ARCHIVE', {}, CONTENU)
         d.choisir_fond = lambda redemander=True: None
-        d.appliquer_ici = lambda archive, formule, version, apres=None, precedente=None: self.journal.append(('appliquer', formule.cle)) or True
+        d.appliquer_ici = lambda archive, formule, version, apres=None, precedente=None, avec_jaquettes=None: self.journal.extend([('appliquer', formule.cle), ('mode', avec_jaquettes)]) or True
         d.rpc = lambda methode, params=None: {}
 
     def tearDown(self):
@@ -203,6 +208,28 @@ class Parcours(unittest.TestCase):
             self.assertIn(attendu, self.journal)
         self.assertIn('Kodi passera en français', self.questions[0])
         self.assertNotIn('Non installé', self.messages[-1])
+
+    def test_classique_preselectionne(self):
+        d.installer()
+        self.assertEqual(self.choix[0][1], 0)
+        self.assertIn(('mode', False), self.journal)
+
+    def test_jaquettes_des_installation(self):
+        self.mode = 1
+        d.installer()
+        self.assertIn(('mode', True), self.journal)
+
+    def test_annulation_avant_telechargement(self):
+        self.mode = -1
+        d.installer()
+        self.assertEqual(self.journal, [])
+        self.assertIsNone(d.retenue())
+
+    def test_conserver_mode_a_la_reinstallation(self):
+        d.retenir(d.UNIQUE)
+        d.installer()
+        self.assertFalse(self.choix)
+        self.assertIn(('mode', None), self.journal)
 
     def test_aucun_choix_de_formule(self):
         self.assertFalse(hasattr(d, 'choisir_formule'))
@@ -349,7 +376,7 @@ class Parcours(unittest.TestCase):
         vrai_racine = d.ADDON_DATA
         d.ADDON_DATA = racine
 
-        def coupure(archive, formule, version, apres=None, precedente=None):
+        def coupure(archive, formule, version, apres=None, precedente=None, avec_jaquettes=None):
             t = d.dossier_transaction(racine)   # bascule notée puis coupure : transaction en attente
             os.makedirs(t)
             d.noter_etape(t, 'terminee')

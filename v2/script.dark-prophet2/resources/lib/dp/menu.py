@@ -25,6 +25,11 @@ def entrees(ecarts=(), nouvelle=None, manquantes=()):
             lignes.append(('Installer les extensions manquantes (%d)' % len(manquantes), 'installation', 'completer'))
         if not ecarts:
             lignes.append(("Réinstaller l'interface", 'installation', 'reparer'))
+        from dp import jaquettes
+        active = jaquettes.actif(C.ADDON_DATA)
+        if not ecarts or active:
+            mode = 'Jaquettes' if active else 'Classique'
+            lignes.append(('Présentation • ' + mode, 'jaquettes', 'choisir'))
         if C.FONDS:
             lignes.append(("Changer le fond d'écran", 'interface', 'changer_fond'))
     lignes += [('Mes identifiants Catch-up TV', 'catchup', 'identifiants'),
