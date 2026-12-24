@@ -15,11 +15,14 @@ VSTREAM = {'': 'plugin://%s/' % C.VSTREAM,
 
 
 def tuile(poignee, requete):
-    """Tuile ouverte comme un dossier : Kodi n'affiche rien (dossier refusé, sans message), puis la recherche ou vStream
-    s'ouvrent comme depuis le menu latéral. Faux si l'adresse ne vise ni l'une ni l'autre (assistant)."""
+    """Distribue les rangées et leurs actions. Sans action reconnue, ouvrir l’assistant."""
+    params = dict(parse_qsl(requete.lstrip('?')))
+    if params.get('action') in ('jaquettes', 'apercu'):
+        from dp import affiches
+        affiches.ouvrir(poignee, params)
+        return True
     xbmcplugin.endOfDirectory(poignee, succeeded=False, updateListing=False, cacheToDisc=False)
     refermer_fenetre_vide()
-    params = dict(parse_qsl(requete.lstrip('?')))
     if params.get('action') == 'recherche':
         rechercher(params.get('genre', ''), params.get('sections', ''))
     elif params.get('action') == 'vstream':

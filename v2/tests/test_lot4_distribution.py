@@ -171,7 +171,7 @@ class Publication201(unittest.TestCase):
         avant = publier.lire_charge(K.METADONNEES)['packs']
         for cle in ('allegee', 'standard'):
             self.assertEqual(packs[cle], avant[cle])   # mêmes octets, même nom : rien de reconstruit
-        self.assertEqual(self.contenu['script']['version'], VP)
+        self.assertEqual(self.contenu['script']['version'], K.fiche(K.SCRIPT).get('version'))
         self.assertGreaterEqual(self.contenu['numero'], M.constantes.NUMERO_MIN)
 
     def test_compatible_avec_le_code_exact_de_la_2_0_0(self):
