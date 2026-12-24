@@ -57,7 +57,7 @@ METADONNEES = 'derniere.json'
 # Vide tant que l'éditeur n'a pas créé ses clés : aucune mise à jour d'interface n'est alors acceptée. Une clé de
 # test n'a jamais sa place ici (contrôlé par la CI et par v2/distribution/generer_depot.py).
 CLES_PUBLIQUES = {
-    'dp-principale-2026': ('principale', '5194394ed4fe2cb86d816089b40798fadcf1ffede9e46a86ccd8af601439a435'),
+    'dp-principale-2026-2': ('principale', '07aca2b1418c11ecc7e2ea1283dc4efe79639088e49de87d0ccfb57daaae4f1d'),
     'dp-secours-2026': ('secours', '752f95012a46a566144a8f9e0dbc986ee3990af8087263bfe7f7ac12bcebbd48'),
 }
 CLES_REVOQUEES = ()   # clés publiques (hex) révoquées : refusées même si une clé neuve reprend leur nom
