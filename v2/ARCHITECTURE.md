@@ -55,14 +55,21 @@ Règle de code : un module appelle les autres par leur nom (`kodi.installe(...)`
 `from x import y`. Ainsi un test qui remplace une fonction ou une constante la remplace pour tout le code.
 Les points d'entrée n'importent que ce dont ils ont besoin : le service n'importe ni `xbmcgui` ni l'installation.
 
-## Présentation réversible (2.1.0)
+## Présentation réversible (2.1.1)
 
-La première installation propose **Classique** par défaut ou **Jaquettes**. Retour annule avant
-le téléchargement du pack. Le script 2.1.0 utilise le pack 2.0.3 inchangé. La mise à jour depuis
-la 2.0.3 conserve la présentation classique. Dans l’assistant, **Présentation** indique le mode actif.
-Choisir **Jaquettes** puis confirmer ajoute une rangée de dix affiches au maximum dans Films, Séries et
-Dessins animés. Pour la retirer, choisir **Classique** au même endroit et confirmer. Kodi recharge
-l’habillage dans les deux sens. Aucun téléchargement du pack n’est nécessaire pour changer de mode.
+La première installation propose **Classique** par défaut ou **Jaquettes**. Les deux modes placent
+**Films par diffuseur** sous les accès rapides. Les sept logos locaux proviennent des images TMDb
+mises en cache par alkoFlix. Chaque tuile ouvre son catalogue Films avec le filtre du diffuseur.
+Canal VOD utilise le filtre régional français. Les listes ne sont demandées qu’au clic.
+
+**Jaquettes** ajoute les tendances Films et Séries sur l’accueil. Les rubriques Films et Séries
+affichent leurs derniers ajouts. Dans Dessins animés, les catégories de films et de séries ont
+chacune leur rangée de tendances. Chaque bandeau propose jusqu’à dix affiches puis **Voir plus**,
+qui ouvre la première page du catalogue alkoFlix correspondant.
+
+Le pack 2.0.3 reste inchangé. Pour les installations existantes, **Actualiser l’accueil • Diffuseurs**
+dans l’assistant conserve le mode choisi. **Présentation** permet de passer d’un mode à l’autre
+sans téléchargement. Kodi recharge l’habillage après confirmation, hors lecture.
 
 Le module `jaquettes` prépare les deux dossiers d’habillage hors d’Arctic Fuse 3 avec le verrou et la
 transaction de l’installation. Le marqueur local conserve le mode antérieur des trois rubriques. Le retour
@@ -70,8 +77,8 @@ en Classique retire les rangées identifiées par leur GUID et leur cible, en co
 Une réparation ou une mise à jour réapplique le choix après contrôle du pack signé.
 
 Le module `affiches` interroge le catalogue alkoFlix à la demande et conserve les données publiques
-d’affichage pendant 30 minutes avant rafraîchissement à la prochaine requête. Films et Dessins animés
-ouvrent un aperçu avec accès à la fiche complète. Séries ouvre les saisons directement, avec la fiche
+d’affichage pendant 30 minutes avant rafraîchissement à la prochaine requête. Les films, animés ou non,
+ouvrent un aperçu avec accès à la fiche complète. Les séries ouvrent les saisons directement, avec la fiche
 dans le menu contextuel. Aucun traitement périodique supplémentaire dans le service.
 
 ## Installation unique (2.0.1)

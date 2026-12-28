@@ -91,10 +91,11 @@ def ecrire_pack(archive, racine, formule=None, version_script=None, precedente=N
                 os.fsync(sortie.fileno())
 
         # Préserver le choix local après validation et extraction du pack signé.
-        if avec_jaquettes is True or (avec_jaquettes is None and jaquettes.actif(racine)):
+        actif = avec_jaquettes is True or (avec_jaquettes is None and jaquettes.actif(racine))
+        if actif or (formule == 'unique' and jaquettes.ACCUEIL.as_posix() in attendu):
             if transactions.inventaire(nouveau) != attendu:
                 raise OSError('pack incomplet')
-            jaquettes.preparer_mode(nouveau, True, attendu)
+            jaquettes.preparer_mode(nouveau, actif, attendu)
 
     transactions.remplacer_dossiers(racine, preparer, attendu)
     return len(membres)

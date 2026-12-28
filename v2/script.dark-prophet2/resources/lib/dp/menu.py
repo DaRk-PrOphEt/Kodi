@@ -27,6 +27,8 @@ def entrees(ecarts=(), nouvelle=None, manquantes=()):
             lignes.append(("Réinstaller l'interface", 'installation', 'reparer'))
         from dp import jaquettes
         active = jaquettes.actif(C.ADDON_DATA)
+        if not ecarts and jaquettes.ancienne(C.ADDON_DATA):
+            lignes.append(('Actualiser l’accueil • Diffuseurs', 'jaquettes', 'actualiser'))
         if not ecarts or active:
             mode = 'Jaquettes' if active else 'Classique'
             lignes.append(('Présentation • ' + mode, 'jaquettes', 'choisir'))
