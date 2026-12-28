@@ -17,18 +17,22 @@ from dp import kodi
 from dp import recherche
 
 CATALOGUES = {
+    'homefilms': ('films', 'tmdb_trending', 'movie', 'FILM'),
+    'homeseries': ('series', 'tmdb_trending', 'tvshow', 'SÉRIE'),
     '1101': ('films', 'recent', 'movie', 'FILM'),
     '1102': ('series', 'recent', 'tvshow', 'SÉRIE'),
+    '1103series': ('animation_series', 'tmdb_trending', 'tv_animation', 'SÉRIE ANIMÉE'),
     '1103': ('animation_movie', 'tmdb_trending', 'movie_animation', 'ANIMATION'),
 }
+SERIES = ('1102', '1103series', 'homeseries')
 ALKO = 'plugin://%s/?' % C.ALKOFLIX
 DUREE = 30 * 60
 
 
 def adresse(hub):
     section, tri, type_favori, _ = CATALOGUES[hub]
-    mode = 'build_tvshow_list' if hub == '1102' else 'build_movie_list'
-    libelle = 'Tendances&iconImage=trending.png' if hub == '1103' else 'Derniers%20ajouts&iconImage=recent.png'
+    mode = 'build_tvshow_list' if hub in SERIES else 'build_movie_list'
+    libelle = 'Derniers%20ajouts&iconImage=recent.png' if tri == 'recent' else 'Tendances&iconImage=trending.png'
     return (ALKO + 'mode=%s&action=alkopaste_catalogue&catalogue_section=%s&catalogue_sort=%s&fav_type=%s&name=%s'
             % (mode, section, tri, type_favori, libelle))
 
@@ -113,7 +117,7 @@ def catalogue(hub, chemin):
     if donnees:
         return donnees
     champs = ['art', 'title', 'thumbnail']
-    if hub != '1102':  # Séries ouvre directement les saisons, sans aperçu local.
+    if hub not in SERIES:  # Séries ouvre directement les saisons, sans aperçu local.
         champs.extend(['plot', 'year'])
     resultat = kodi.rpc('Files.GetDirectory', dict(directory=adresse(hub), media='video', properties=champs)) or {}
     lignes = []
@@ -133,7 +137,7 @@ def fiche(genre, numero):
 
 
 def rangee(poignee, hub, lignes):
-    serie = hub == '1102'
+    serie = hub in SERIES
     xbmcplugin.setContent(poignee, 'tvshows' if serie else 'movies')
     for titre, poster, numero, _, _ in lignes:
         item = xbmcgui.ListItem(label=titre, offscreen=True)
@@ -147,6 +151,11 @@ def rangee(poignee, hub, lignes):
         else:
             cible = 'plugin://%s/?action=apercu&hub=%s&id=%d' % (C.ID, hub, numero)
         xbmcplugin.addDirectoryItem(poignee, cible, item, True)
+    if lignes:
+        suite = xbmcgui.ListItem(label='Voir plus', offscreen=True)
+        icone = 'special://home/addons/%s/resources/media/voir-plus.png' % C.ID
+        suite.setArt(dict(icon=icone, thumb=icone, poster=icone))
+        xbmcplugin.addDirectoryItem(poignee, adresse(hub), suite, True)
     xbmcplugin.endOfDirectory(poignee, cacheToDisc=False)
 
 
@@ -189,7 +198,7 @@ def ouvrir(poignee, params):
         rangee(poignee, hub, catalogue(hub, chemin))
         return
     xbmcplugin.endOfDirectory(poignee, succeeded=False, cacheToDisc=False)
-    if hub == '1102':
+    if hub in SERIES:
         return
     recherche.refermer_fenetre_vide()
     for ligne in lire_cache(chemin):

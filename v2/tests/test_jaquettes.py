@@ -29,6 +29,8 @@ class Modes(unittest.TestCase):
         self.fichiers = [self.nodes / ('skinvariables-shortcut-%dwidgets.json' % i) for i in range(1101, 1104)]
         for p in self.fichiers:
             p.write_text('[{"guid":"perso","label":"Mes choix"}]')
+        self.accueil = self.nodes / 'skinvariables-shortcut-homewidgets.json'
+        self.accueil.write_text('[{"guid":"guid-dp2-rangee-acces"},{"guid":"personnel"}]')
         (self.nodes / 'autre').write_bytes(b'conserver')
 
     def test_aller_retour(self):
@@ -36,8 +38,8 @@ class Modes(unittest.TestCase):
         for _ in range(2):
             jaquettes.appliquer(self.r, True)
             self.assertTrue(jaquettes.actif(self.r))
-            for p in self.fichiers:
-                self.assertEqual(len(json.loads(p.read_text())), 2)
+            for p, taille in zip(self.fichiers, [2, 2, 3]):
+                self.assertEqual(len(json.loads(p.read_text())), taille)
             jaquettes.appliquer(self.r, False)
             self.assertFalse(jaquettes.actif(self.r))
             for p in self.fichiers:
@@ -72,8 +74,9 @@ class Modes(unittest.TestCase):
             with self.subTest(jaquettes=mode), zipfile.ZipFile(Path(kodi_factice.RACINE) / 'packs/af3-full-2.0.3.zip') as archive:
                 packs.ecrire_pack(archive, str(self.r), 'unique', '2.1.0', avec_jaquettes=mode)
                 self.assertEqual(jaquettes.actif(self.r), mode)
+                self.assertEqual(len(json.loads(self.accueil.read_text())), 4 if mode else 2)
                 self.assertEqual([len(json.loads(p.read_text())) for p in self.fichiers],
-                                 [2, 2, 3] if mode else [1, 1, 2])
+                                 [2, 2, 4] if mode else [1, 1, 2])
 
     def test_reparation(self):
         jaquettes.appliquer(self.r, True)
@@ -121,25 +124,104 @@ class Modes(unittest.TestCase):
 
     def test_details_seulement_pour_les_apercus(self):
         with mock.patch.object(affiches.kodi, 'rpc', return_value={}) as appel:
-            for hub in ('1102', '1101', '1103'):
+            for hub in ('1102', '1101', '1103', '1103series'):
                 affiches.catalogue(hub, self.r / 'inconnu')
                 champs = appel.call_args.args[1]['properties']
                 for cle in ('plot', 'year'):
-                    self.assertEqual(cle in champs, hub != '1102')
+                    self.assertEqual(cle in champs, hub not in ('1102', '1103series'))
 
     def test_actions_de_chaque_rangee(self):
         lignes = [['Film', 'poster', i, 0, ''] for i in range(1, 11)]
         with mock.patch.object(affiches, 'xbmcplugin') as plugin, mock.patch.object(affiches, 'xbmcgui'):
-            for hub in ('1101', '1102', '1103'):
+            for hub in ('1101', '1102', '1103', '1103series', 'homefilms', 'homeseries'):
                 plugin.reset_mock()
                 affiches.rangee(7, hub, lignes)
                 elements = [appel.args[1:] for appel in plugin.addDirectoryItem.call_args_list]
-                self.assertEqual(len(elements), 10)
-                for i, (url, item, dossier) in enumerate(elements, 1):
+                self.assertEqual(len(elements), 11)
+                for i, (url, item, dossier) in enumerate(elements[:-1], 1):
                     self.assertTrue(dossier)
-                    self.assertIn('build_season_list' if hub == '1102' else 'action=apercu', url)
+                    self.assertIn('build_season_list' if hub in ('1102', '1103series', 'homeseries') else 'action=apercu', url)
                     self.assertTrue(url.endswith('id=%d' % i))
+                self.assertEqual(elements[-1][0], affiches.adresse(hub))
+                self.assertTrue(elements[-1][2])
+                tri = 'recent' if hub in ('1101', '1102') else 'tmdb_trending'
+                self.assertIn('catalogue_sort=' + tri, elements[-1][0])
                 plugin.endOfDirectory.assert_called_once_with(7, cacheToDisc=False)
+
+    def test_transition_depuis_210(self):
+        with zipfile.ZipFile(Path(kodi_factice.RACINE) / 'packs/af3-full-2.0.3.zip') as archive:
+            packs.ecrire_pack(archive, str(self.r), 'unique', '2.1.0', avec_jaquettes=False)
+        origine = [json.loads(p.read_text()) for p in self.fichiers]
+        for p, lignes, hub in zip(self.fichiers, origine, ('1101', '1102', '1103')):
+            ancien = dict(guid='guid-dp2-jaquettes-' + hub, widget_limit='10',
+                          path='plugin://script.dark-prophet2/?action=jaquettes&hub=' + hub)
+            p.write_text(json.dumps(lignes + [ancien]))
+        marqueur = self.r / jaquettes.ETAT
+        marqueur.write_text(json.dumps(dict.fromkeys(['1101', '1102', '1103'], 'Standard')))
+        self.assertTrue(jaquettes.ancienne(self.r))
+        jaquettes.appliquer(self.r, True, actualiser=True)
+        self.assertFalse(jaquettes.ancienne(self.r))
+        films, series, animes = [json.loads(p.read_text()) for p in self.fichiers]
+        self.assertEqual(animes[::2], origine[2])
+        for ligne, section in zip([films[1], series[1], animes[1], animes[3]],
+                                  ['films', 'series', 'animation_movie', 'animation_series']):
+            self.assertEqual(ligne['widget_limit'], '11')
+            self.assertIn('Derniers ajouts' if section in ('films', 'series') else 'Tendances', ligne['label'])
+            hub = ligne['path'].split('hub=')[1]
+            self.assertIn('catalogue_section=' + section + '&', affiches.adresse(hub))
+        jaquettes.appliquer(self.r, False)
+        self.assertEqual([json.loads(p.read_text()) for p in self.fichiers], origine)
+
+    def test_mise_a_jour_protege_une_cible_personnelle(self):
+        jaquettes.appliquer(self.r, True)
+        marqueur = self.r / jaquettes.ETAT
+        etat = json.loads(marqueur.read_text())
+        del etat['tendances']
+        marqueur.write_text(json.dumps(etat))
+        p = self.fichiers[0]
+        lignes = json.loads(p.read_text())
+        lignes[-1]['path'] = 'plugin://personnel/'
+        p.write_text(json.dumps(lignes))
+        with self.assertRaises(transactions.PackNonApplique):
+            jaquettes.appliquer(self.r, True, actualiser=True)
+        self.assertEqual(json.loads(p.read_text()), lignes)
+        self.assertTrue(jaquettes.ancienne(self.r))
+
+    def test_pas_de_voir_plus_sans_affiche(self):
+        with mock.patch.object(affiches, 'xbmcplugin') as plugin:
+            affiches.rangee(7, '1103series', [])
+            plugin.addDirectoryItem.assert_not_called()
+            plugin.endOfDirectory.assert_called_once_with(7, cacheToDisc=False)
+
+    def test_accueil_deux_modes(self):
+        for mode in (True, False, True, False):
+            jaquettes.appliquer(self.r, mode)
+            lignes = json.loads(self.accueil.read_text())
+            self.assertEqual(lignes[-1], {'guid': 'personnel'})
+            self.assertEqual([x['label'] for x in lignes[1:-1]], ['Films par diffuseur'] +
+                             (['Tendances Films', 'Tendances Séries'] if mode else []))
+            self.assertEqual(lignes[0]['guid'], 'guid-dp2-rangee-acces')
+            if mode:
+                self.assertTrue(lignes[2]['path'].endswith('hub=homefilms'))
+                self.assertTrue(lignes[3]['path'].endswith('hub=homeseries'))
+        tuiles = json.loads((self.r / jaquettes.DIFFUSEURS).read_text())
+        self.assertEqual(len(tuiles), 7)
+        for t, identifiant in zip(tuiles, ['8', '119', '337', '350', '1899', '531', '58%3AFR']):
+            self.assertIn('catalogue_filter_value=' + identifiant + '&', t['path'])
+            self.assertIn('catalogue_filter_type=provider', t['path'])
+            self.assertIn('catalogue_section=films', t['path'])
+            self.assertEqual(t['target'], 'videos')
+            self.assertTrue(t['icon'].startswith('special://home/addons/' + C.ID + '/'))
+            self.assertTrue((Path(kodi_factice.SOURCE) / t['icon'].split(C.ID + '/')[1]).is_file())
+
+    def test_ancien_classique_sans_bascule(self):
+        self.assertTrue(jaquettes.ancienne(self.r))
+        avant = [p.read_bytes() for p in self.fichiers]
+        jaquettes.appliquer(self.r, False, actualiser=True)
+        self.assertFalse(jaquettes.ancienne(self.r))
+        self.assertFalse(jaquettes.actif(self.r))
+        self.assertEqual(avant, [p.read_bytes() for p in self.fichiers])
+        self.assertEqual(json.loads(self.accueil.read_text())[1]['label'], 'Films par diffuseur')
 
     def test_copie_incomplete(self):
         with mock.patch.object(jaquettes.shutil, 'copytree'):
